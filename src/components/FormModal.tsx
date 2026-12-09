@@ -83,8 +83,8 @@ const FormModal = ({
     [key: string]: (type: "create" | "update", data?: any, onSuccess?: () => void) => React.JSX.Element;
   } = {
     teacher: (type, data, onSuccess) => <TeacherForm type={type} data={data} />,
-    student: (type, data, onSuccess) => <StudentForm type={type} data={data} />,
-    parent: (type, data, onSuccess) => <ParentForm type={type} data={data} />,
+    student: (type, data, onSuccess) => <StudentForm type={type} data={data} onSuccess={onSuccess} />,
+    parent: (type, data, onSuccess) => <ParentForm type={type} data={data} onSuccess={onSuccess} />,
     subject: (type, data, onSuccess) => <SubjectForm type={type} data={data} />,
     class: (type, data, onSuccess) => <ClassForm type={type} data={data} />,
     lesson: (type, data, onSuccess) => <LessonForm type={type} data={data} />,

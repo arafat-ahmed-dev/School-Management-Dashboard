@@ -162,6 +162,7 @@ export async function getAllClasses() {
       id: true,
       name: true,
       classId: true,
+      gradeId: true,
     },
     orderBy: { name: "asc" },
   });
@@ -185,6 +186,16 @@ export async function getAllStudents() {
         },
       },
     },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function getAllParentsForStudentForm() {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return [];
+
+  return prisma.parent.findMany({
+    select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
 }
@@ -560,7 +571,7 @@ async function handleImageUpload(file: File): Promise<string> {
   const bytes = await file.arrayBuffer();
   const buffer = Buffer.from(bytes);
   const timestamp = Date.now();
-  const fileName = `${timestamp}-${file.name.replace(/\s+/g, "-")}`;
+  const fileName = `${timestamp}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
   const uploadsDir = join(process.cwd(), "public", "uploads");
   const path = join(uploadsDir, fileName);
   const fs = require("fs");
@@ -571,12 +582,13 @@ async function handleImageUpload(file: File): Promise<string> {
   return `/uploads/${fileName}`;
 }
 
-export async function uploadTeacherImage(
+async function uploadProfileImage(
   formData: FormData
 ): Promise<{ success: boolean; imagePath?: string; error?: string }> {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
   try {
-    const auth = await requireServerRole(["admin"]);
-    if (!auth.authorized) return { success: false, error: auth.error };
     const file = formData.get("img") as File;
     if (!file || !(file instanceof File)) {
       return { success: false, error: "No file provided" };
@@ -596,6 +608,18 @@ export async function uploadTeacherImage(
     console.error("Image upload error:", error);
     return { success: false, error: "Failed to upload image" };
   }
+}
+
+export async function uploadTeacherImage(formData: FormData) {
+  return uploadProfileImage(formData);
+}
+
+export async function uploadStudentImage(formData: FormData) {
+  return uploadProfileImage(formData);
+}
+
+export async function uploadParentImage(formData: FormData) {
+  return uploadProfileImage(formData);
 }
 
 export async function createTeacher(formData: TeacherFormData) {
@@ -1002,6 +1026,252 @@ export async function deleteClass(id: string) {
 }
 
 // make all the deleted functions above available for import from this file
+export type StudentFormData = {
+  username: string;
+  email: string;
+  password?: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  address: string;
+  bloodType: string;
+  birthday: string;
+  sex: "male" | "female";
+  img?: string;
+  classId: string;
+  parentId: string;
+};
+
+export type ParentFormData = {
+  username: string;
+  email: string;
+  password?: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  address: string;
+  img?: string;
+};
+
+function getDatabaseErrorCode(error: unknown): string | undefined {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+  ) {
+    return error.code;
+  }
+  return undefined;
+}
+
+function getPersonName(firstName: string, lastName: string): string {
+  return [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
+}
+
+async function getStudentRelations(classId: string, parentId: string) {
+  const [selectedClass, selectedParent] = await Promise.all([
+    classId
+      ? prisma.class.findUnique({
+          where: { id: classId },
+          select: { id: true, gradeId: true },
+        })
+      : null,
+    parentId
+      ? prisma.parent.findUnique({
+          where: { id: parentId },
+          select: { id: true },
+        })
+      : null,
+  ]);
+
+  if (classId && !selectedClass) {
+    return { error: "Selected class not found.", relations: null };
+  }
+  if (parentId && !selectedParent) {
+    return { error: "Selected parent not found.", relations: null };
+  }
+
+  return {
+    error: null,
+    relations: {
+      classId: selectedClass?.id ?? null,
+      gradeId: selectedClass?.gradeId ?? null,
+      parentId: selectedParent?.id ?? null,
+    },
+  };
+}
+
+export async function createStudent(formData: StudentFormData) {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  if (!formData.password || formData.password.length < 8) {
+    return { success: false, error: "Password must be at least 8 characters." };
+  }
+  const birthDate = new Date(formData.birthday);
+  if (Number.isNaN(birthDate.getTime())) {
+    return { success: false, error: "A valid birthday is required." };
+  }
+  const studentRelations = await getStudentRelations(
+    formData.classId,
+    formData.parentId
+  );
+  if (!studentRelations.relations) {
+    return { success: false, error: studentRelations.error };
+  }
+
+  try {
+    const student = await prisma.student.create({
+      data: {
+        username: formData.username.trim(),
+        email: formData.email.trim(),
+        password: await hashPassword(formData.password),
+        name: getPersonName(formData.firstName, formData.lastName),
+        phone: formData.phone || null,
+        address: formData.address || null,
+        bloodType: formData.bloodType || null,
+        birthDate,
+        sex: formData.sex.toUpperCase() as "MALE" | "FEMALE",
+        img: formData.img || null,
+        ...studentRelations.relations,
+        approved: "PENDING",
+      },
+      select: { id: true, name: true, username: true, email: true },
+    });
+    revalidatePath("/list/students");
+    return { success: true, data: student };
+  } catch (error) {
+    console.error("Error creating student:", error);
+    if (getDatabaseErrorCode(error) === "P2002") {
+      return { success: false, error: "Username or email is already in use." };
+    }
+    return { success: false, error: "Failed to create student." };
+  }
+}
+
+export async function updateStudent(id: string, formData: StudentFormData) {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  const birthDate = new Date(formData.birthday);
+  if (Number.isNaN(birthDate.getTime())) {
+    return { success: false, error: "A valid birthday is required." };
+  }
+  if (formData.password && formData.password.length < 8) {
+    return { success: false, error: "Password must be at least 8 characters." };
+  }
+  const studentRelations = await getStudentRelations(
+    formData.classId,
+    formData.parentId
+  );
+  if (!studentRelations.relations) {
+    return { success: false, error: studentRelations.error };
+  }
+
+  try {
+    const student = await prisma.student.update({
+      where: { id },
+      data: {
+        username: formData.username.trim(),
+        email: formData.email.trim(),
+        name: getPersonName(formData.firstName, formData.lastName),
+        phone: formData.phone || null,
+        address: formData.address || null,
+        bloodType: formData.bloodType || null,
+        birthDate,
+        sex: formData.sex.toUpperCase() as "MALE" | "FEMALE",
+        ...(formData.img ? { img: formData.img } : {}),
+        ...studentRelations.relations,
+        ...(formData.password ? { password: await hashPassword(formData.password) } : {}),
+      },
+      select: { id: true, name: true, username: true, email: true },
+    });
+    revalidatePath("/list/students");
+    return { success: true, data: student };
+  } catch (error) {
+    console.error("Error updating student:", error);
+    const code = getDatabaseErrorCode(error);
+    if (code === "P2002") {
+      return { success: false, error: "Username or email is already in use." };
+    }
+    if (code === "P2025") {
+      return { success: false, error: "Student not found." };
+    }
+    return { success: false, error: "Failed to update student." };
+  }
+}
+
+export async function createParent(formData: ParentFormData) {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  if (!formData.password || formData.password.length < 8) {
+    return { success: false, error: "Password must be at least 8 characters." };
+  }
+
+  try {
+    const parent = await prisma.parent.create({
+      data: {
+        username: formData.username.trim(),
+        email: formData.email.trim(),
+        password: await hashPassword(formData.password),
+        name: getPersonName(formData.firstName, formData.lastName),
+        phone: formData.phone || null,
+        address: formData.address || null,
+        img: formData.img || null,
+        approved: "PENDING",
+      },
+      select: { id: true, name: true, username: true, email: true },
+    });
+    revalidatePath("/list/parents");
+    return { success: true, data: parent };
+  } catch (error) {
+    console.error("Error creating parent:", error);
+    if (getDatabaseErrorCode(error) === "P2002") {
+      return { success: false, error: "Username, email, or phone is already in use." };
+    }
+    return { success: false, error: "Failed to create parent." };
+  }
+}
+
+export async function updateParent(id: string, formData: ParentFormData) {
+  const auth = await requireServerRole(["admin"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  if (formData.password && formData.password.length < 8) {
+    return { success: false, error: "Password must be at least 8 characters." };
+  }
+
+  try {
+    const parent = await prisma.parent.update({
+      where: { id },
+      data: {
+        username: formData.username.trim(),
+        email: formData.email.trim(),
+        name: getPersonName(formData.firstName, formData.lastName),
+        phone: formData.phone || null,
+        address: formData.address || null,
+        ...(formData.img ? { img: formData.img } : {}),
+        ...(formData.password ? { password: await hashPassword(formData.password) } : {}),
+      },
+      select: { id: true, name: true, username: true, email: true },
+    });
+    revalidatePath("/list/parents");
+    return { success: true, data: parent };
+  } catch (error) {
+    console.error("Error updating parent:", error);
+    const code = getDatabaseErrorCode(error);
+    if (code === "P2002") {
+      return { success: false, error: "Username, email, or phone is already in use." };
+    }
+    if (code === "P2025") {
+      return { success: false, error: "Parent not found." };
+    }
+    return { success: false, error: "Failed to update parent." };
+  }
+}
+
 export async function deleteStudent(id: string) {
   try {
     const auth = await requireServerRole(["admin"]);
