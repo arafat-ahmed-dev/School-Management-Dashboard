@@ -80,7 +80,7 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
    NEXTAUTH_SECRET="<generate-a-strong-random-secret>"
    NEXT_PUBLIC_ENABLE_DEMO_LOGIN="false"
    ```
-   Set `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` to `"true"` only for deployments where demo accounts should be available.
+   Set `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` to `"true"` only for deployments where demo accounts should be available. This public setting controls the login UI and is embedded in the client bundle at build time, so build a separate artifact after changing it. The authentication handler checks the deployment's runtime value; keep it set to `"false"` on deployments that must reject demo credentials, regardless of what the UI displays.
 
 5. **Run database migrations:**
    ```bash
