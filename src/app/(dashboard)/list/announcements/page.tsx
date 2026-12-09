@@ -4,10 +4,11 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import NotificationReader from "@/components/NotificationReader";
 import { getSessionData } from "@/lib/session-utils";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Announcement, Prisma } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type AnnouncementList = Announcement & { class: { name: string } };
 
@@ -77,6 +78,18 @@ const AnnouncementListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.AnnouncementWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Date",
+      key: "timeStatus",
+      options: [
+        { label: "Upcoming", value: "upcoming" },
+        { label: "Past", value: "past" },
+      ],
+    },
+  ];
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
 
   // Apply role-based filtering for announcements
   // Note: Announcements with classId = null are "All Classes" and visible to everyone
@@ -128,11 +141,23 @@ const AnnouncementListPage = async ({
         case "classId":
           query.classId = value;
           break;
+        case "timeStatus":
+          if (value === "upcoming") {
+            query.date = { gte: startOfToday };
+          } else if (value === "past") {
+            query.date = { lt: startOfToday };
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "asc" ? "asc" : "desc";
+  const orderBy: Prisma.AnnouncementOrderByWithRelationInput = {
+    date: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.announcement.findMany({
@@ -142,9 +167,7 @@ const AnnouncementListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        date: "desc",
-      },
+      orderBy,
     }),
     prisma.announcement.count({ where: query }),
   ]);
@@ -163,12 +186,8 @@ const AnnouncementListPage = async ({
               {role === "student" || role === "parent" ? "My Announcements" : "All Announcements"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="announcement dates" defaultOrder="desc" />
               {(role === "admin" || role === "teacher") && (
                 <FormModel table="announcement" type="create" />
               )}

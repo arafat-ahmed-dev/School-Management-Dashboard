@@ -12,9 +12,33 @@ const schema = z.object({
     subjectId: z.string().min(1, { message: "Subject is required!" }),
     classId: z.string().min(1, { message: "Class is required!" }),
     teacherId: z.string().min(1, { message: "Teacher is required!" }),
-    dayOfWeek: z.string().min(1, { message: "Day is required!" }),
-    startTime: z.string().min(1, { message: "Start time is required!" }),
-    endTime: z.string().min(1, { message: "End time is required!" }),
+    dayOfWeek: z.string().regex(/^[0-6]$/, { message: "Select a valid day." }),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "Enter a valid start time." }),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "Enter a valid end time." }),
+}).superRefine((data, context) => {
+    const [startHour, startMinute] = data.startTime.split(":").map(Number);
+    const [endHour, endMinute] = data.endTime.split(":").map(Number);
+    const duration = endHour * 60 + endMinute - (startHour * 60 + startMinute);
+
+    if (duration <= 0) {
+        context.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "End time must be after start time.",
+            path: ["endTime"],
+        });
+    } else if (duration < 30) {
+        context.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Lesson duration must be at least 30 minutes.",
+            path: ["endTime"],
+        });
+    } else if (duration > 180) {
+        context.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: "Lesson duration cannot exceed 3 hours.",
+            path: ["endTime"],
+        });
+    }
 });
 
 type Inputs = z.infer<typeof schema>;

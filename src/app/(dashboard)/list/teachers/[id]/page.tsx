@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
+import { formatBloodType } from "@/lib/blood-types";
 
 const SingleTeacherPage = async ({ params }: { params: { id: string } }) => {
   const teacherId = params.id;
@@ -91,7 +92,7 @@ const SingleTeacherPage = async ({ params }: { params: { id: string } }) => {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
                   <div className="flex w-full items-center gap-2 md:w-1/3 lg:w-full 2xl:w-1/3">
                     <Image src="/blood.png" alt="" width={14} height={14} />
-                    <span>{teacherData.bloodType || "Unknown"}</span>
+                    <span>{formatBloodType(teacherData.bloodType)}</span>
                   </div>
                   <div className="flex w-full items-center gap-2 md:w-1/3 lg:w-full 2xl:w-1/3">
                     <Image src="/date.png" alt="" width={14} height={14} />

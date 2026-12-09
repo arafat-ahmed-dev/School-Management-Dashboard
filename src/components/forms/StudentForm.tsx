@@ -15,6 +15,11 @@ import {
   updateStudent,
   uploadStudentImage,
 } from "@/app/actions/actions";
+import {
+  BLOOD_TYPES,
+  BLOOD_TYPE_LABELS,
+  bloodTypeSchema,
+} from "@/lib/blood-types";
 
 const schema = z.object({
   username: z
@@ -27,7 +32,7 @@ const schema = z.object({
   lastName: z.string().min(1, { message: "Last name is required!" }),
   phone: z.string().min(1, { message: "Phone is required!" }),
   address: z.string().min(1, { message: "Address is required!" }),
-  bloodType: z.string().min(1, { message: "Blood Type is required!" }),
+  bloodType: bloodTypeSchema,
   birthday: z.string().min(1, { message: "Birthday is required!" }),
   sex: z.enum(["male", "female"], { message: "Sex is required!" }),
   classId: z.string().optional(),
@@ -252,13 +257,27 @@ const StudentForm = ({
           register={register}
           error={errors.address}
         />
-        <InputField
-          label="Blood Type"
-          name="bloodType"
-          defaultValue={data?.bloodType}
-          register={register}
-          error={errors.bloodType}
-        />
+        <div className="flex w-full flex-col gap-2 md:w-1/4">
+          <label className="text-xs text-gray-500" htmlFor="bloodType">
+            Blood Type
+          </label>
+          <select
+            id="bloodType"
+            className="w-full rounded-md p-2 text-sm ring-[1.5px] ring-gray-300"
+            {...register("bloodType")}
+            defaultValue={data?.bloodType || ""}
+          >
+            <option value="">Select blood type</option>
+            {BLOOD_TYPES.map((bloodType) => (
+              <option key={bloodType} value={bloodType}>
+                {BLOOD_TYPE_LABELS[bloodType]}
+              </option>
+            ))}
+          </select>
+          {errors.bloodType?.message && (
+            <p className="text-xs text-red-400">{errors.bloodType.message}</p>
+          )}
+        </div>
         <InputField
           label="Birthday"
           name="birthday"

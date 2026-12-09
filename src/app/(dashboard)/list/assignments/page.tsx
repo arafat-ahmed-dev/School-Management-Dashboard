@@ -4,9 +4,10 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { Assignment, Class, Prisma, Subject, Teacher } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type AssignmentList = Assignment & {
   lesson: {
@@ -121,6 +122,18 @@ const AssignmentListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.AssignmentWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Due date",
+      key: "dueStatus",
+      options: [
+        { label: "Upcoming", value: "upcoming" },
+        { label: "Overdue", value: "overdue" },
+      ],
+    },
+  ];
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
 
   // Apply role-based filtering
   if (role === "student") {
@@ -176,11 +189,23 @@ const AssignmentListPage = async ({
             ],
           };
           break;
+        case "dueStatus":
+          if (value === "upcoming") {
+            query.dueDate = { gte: startOfToday };
+          } else if (value === "overdue") {
+            query.dueDate = { lt: startOfToday };
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.AssignmentOrderByWithRelationInput = {
+    dueDate: sortDirection,
+  };
 
   const [data, count] = await prisma.$transaction([
     prisma.assignment.findMany({
@@ -196,9 +221,7 @@ const AssignmentListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        dueDate: "asc",
-      },
+      orderBy,
     }),
     prisma.assignment.count({ where: query }),
   ]);
@@ -217,12 +240,8 @@ const AssignmentListPage = async ({
               All Assignments
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="assignment due dates" />
               {(role === "admin" || role === "teacher") && (
                 <FormModel table="assignment" type="create" />
               )}

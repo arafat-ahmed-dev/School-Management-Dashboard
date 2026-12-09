@@ -2,12 +2,13 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import { Prisma, Exam, Subject, Class, Teacher } from "@prisma/client";
+import { Prisma, Exam, Subject, Class, Teacher, ExamType } from "@prisma/client";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/option";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type ExamList = Exam & {
   lesson: {
@@ -63,6 +64,16 @@ const ExamListPage = async ({
   const { page, ...queryParams } = searchParams;
 
   const p = page ? parseInt(page) : 1;
+  const filterGroups = [
+    {
+      title: "Exam type",
+      key: "examType",
+      options: Object.values(ExamType).map((examType) => ({
+        label: examType.charAt(0) + examType.slice(1).toLowerCase(),
+        value: examType,
+      })),
+    },
+  ];
 
   // Get current session to determine user role and student class
   const session = await getServerSession(authOptions);
@@ -225,6 +236,11 @@ const ExamListPage = async ({
           case "teacherId":
             query.lesson.teacherId = value;
             break;
+          case "examType":
+            if (Object.values(ExamType).includes(value as ExamType)) {
+              query.examType = value as ExamType;
+            }
+            break;
           case "search":
             query.OR = [
               { title: { contains: value, mode: "insensitive" } },
@@ -252,6 +268,11 @@ const ExamListPage = async ({
     }
   }
 
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.ExamOrderByWithRelationInput = {
+    startTime: sortDirection,
+  };
+
   const [data, count] = await prisma.$transaction([
     prisma.exam.findMany({
       where: query,
@@ -266,6 +287,7 @@ const ExamListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
+      orderBy,
     }),
 
     prisma.exam.count({ where: query }),
@@ -285,12 +307,8 @@ const ExamListPage = async ({
               {currentRole === "Student" || currentRole === "student" ? "My Exams" : "All Exams"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="exam start times" />
               {(currentRole === "admin" || currentRole === "Admin" || currentRole === "teacher" || currentRole === "Teacher") && (
                 <FormModel table="exam" type="create" />
               )}

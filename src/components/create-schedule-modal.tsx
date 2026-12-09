@@ -232,15 +232,11 @@ export function CreateScheduleModal({
                 <SelectValue placeholder="Select subject" />
               </SelectTrigger>
               <SelectContent>
-                {availableSubjects.length > 0 ? (
-                  availableSubjects.map((sub) => (
-                    <SelectItem key={sub.name} value={sub.name}>
-                      {sub.name}
-                    </SelectItem>
-                  ))
-                ) : (
-                  <SelectItem value="Mathematics">Mathematics</SelectItem>
-                )}
+                {availableSubjects.map((sub) => (
+                  <SelectItem key={sub.name} value={sub.name}>
+                    {sub.name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -309,15 +305,11 @@ export function CreateScheduleModal({
                 <SelectValue placeholder="Select teacher" />
               </SelectTrigger>
               <SelectContent>
-                {availableTeachers.length > 0 ? (
-                  availableTeachers.map((ts) => (
-                    <SelectItem key={ts.name} value={ts.name}>
-                      {ts.name} ({ts.subjects.map(s => s.name).join(', ')})
-                    </SelectItem>
-                  ))
-                ) : (
-                  <SelectItem value="John Doe">John Doe</SelectItem>
-                )}
+                {availableTeachers.map((ts) => (
+                  <SelectItem key={ts.name} value={ts.name}>
+                    {ts.name} ({ts.subjects.map(s => s.name).join(', ')})
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             {subjectGroup && availableTeachers.length === 0 && (

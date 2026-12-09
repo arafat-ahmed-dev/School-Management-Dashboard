@@ -4,9 +4,10 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { Attendance, Prisma } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type AttendanceList = Attendance & {
   student: { name: string; class: { name: string } };
@@ -89,6 +90,16 @@ const AttendanceListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.AttendanceWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Attendance status",
+      key: "status",
+      options: [
+        { label: "Present", value: "present" },
+        { label: "Absent", value: "absent" },
+      ],
+    },
+  ];
 
   // Apply role-based filtering
   if (role === "student") {
@@ -116,15 +127,23 @@ const AttendanceListPage = async ({
           };
           break;
         case "classId":
-          query.student = {
-            classId: value,
-          };
+          query.AND = [{ student: { classId: value } }];
+          break;
+        case "status":
+          if (value === "present" || value === "absent") {
+            query.present = value === "present";
+          }
           break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "asc" ? "asc" : "desc";
+  const orderBy: Prisma.AttendanceOrderByWithRelationInput = {
+    date: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.attendance.findMany({
@@ -138,9 +157,7 @@ const AttendanceListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        date: "desc",
-      },
+      orderBy,
     }),
     prisma.attendance.count({ where: query }),
   ]);
@@ -163,12 +180,8 @@ const AttendanceListPage = async ({
                "All Attendance"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="attendance dates" defaultOrder="desc" />
               {(role === "admin" || role === "teacher") && (
                 <FormModel table="attendance" type="create" />
               )}
