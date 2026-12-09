@@ -10,9 +10,6 @@ if (!process.env.NEXTAUTH_URL) {
 }
 
 const authSecret = process.env.NEXTAUTH_SECRET;
-if (!authSecret) {
-  throw new Error("NEXTAUTH_SECRET must be configured.");
-}
 
 type UserType = "Admin" | "Student" | "Teacher" | "Parent";
 type UserRole = "admin" | "student" | "teacher" | "parent";
