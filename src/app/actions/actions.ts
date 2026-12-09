@@ -1782,59 +1782,6 @@ export async function createResult(input: CreateResultInput) {
       };
     }
 
-    // Validate student exists
-    const student = await prisma.student.findUnique({
-      where: { id: input.studentId },
-      select: { id: true, classId: true },
-    });
-
-    if (!student) {
-      return {
-        result: null,
-        error: "Selected student not found.",
-      };
-    }
-
-    // Validate exam exists
-    const exam = await prisma.exam.findUnique({
-      where: { id: input.examId },
-      include: { lesson: { select: { teacherId: true, classId: true } } },
-    });
-
-    if (!exam) {
-      return {
-        result: null,
-        error: "Selected exam not found.",
-      };
-    }
-    if (!isLessonOwner(auth, exam.lesson.teacherId)) {
-      return {
-        result: null,
-        error: "You can only manage results for your own lessons.",
-      };
-    }
-    if (!student.classId || student.classId !== exam.lesson.classId) {
-      return {
-        result: null,
-        error: "The student must belong to the exam's class.",
-      };
-    }
-
-    // Check if result already exists for this student and exam
-    const existingResult = await prisma.result.findFirst({
-      where: {
-        studentId: input.studentId,
-        examId: input.examId,
-      },
-    });
-
-    if (existingResult) {
-      return {
-        result: null,
-        error: "Result already exists for this student and exam.",
-      };
-    }
-
     // Validate score
     if (input.score < 0) {
       return {
@@ -1850,46 +1797,103 @@ export async function createResult(input: CreateResultInput) {
       };
     }
 
-    const result = await prisma.result.create({
-      data: {
-        score: input.score,
-        maxScore: input.maxScore,
-        studentId: input.studentId,
-        examId: input.examId,
-      },
-      include: {
-        student: {
-          select: {
-            id: true,
-            name: true,
-            class: {
-              select: {
-                id: true,
-                name: true,
+    const outcome = await prisma.$transaction(async (tx) => {
+      const student = await tx.student.findUnique({
+        where: { id: input.studentId },
+        select: { id: true, classId: true },
+      });
+      if (!student) {
+        return { result: null, error: "Selected student not found." };
+      }
+
+      const exam = await tx.exam.findUnique({
+        where: { id: input.examId },
+        include: { lesson: { select: { teacherId: true, classId: true } } },
+      });
+      if (!exam) {
+        return { result: null, error: "Selected exam not found." };
+      }
+      if (!isLessonOwner(auth, exam.lesson.teacherId)) {
+        return {
+          result: null,
+          error: "You can only manage results for your own lessons.",
+        };
+      }
+      if (!student.classId || student.classId !== exam.lesson.classId) {
+        return {
+          result: null,
+          error: "The student must belong to the exam's class.",
+        };
+      }
+
+      const existingResult = await tx.result.findFirst({
+        where: { studentId: input.studentId, examId: input.examId },
+        select: { id: true },
+      });
+      if (existingResult) {
+        return {
+          result: null,
+          error: "Result already exists for this student and exam.",
+        };
+      }
+
+      const lockedExam = await tx.exam.updateMany({
+        where: { id: exam.id, lessonId: exam.lessonId },
+        data: { resultVersion: { increment: 1 } },
+      });
+      if (lockedExam.count !== 1) {
+        return {
+          result: null,
+          error: "The exam changed while saving. Refresh and retry.",
+        };
+      }
+
+      const result = await tx.result.create({
+        data: {
+          score: input.score,
+          maxScore: input.maxScore,
+          studentId: input.studentId,
+          examId: input.examId,
+        },
+        include: {
+          student: {
+            select: {
+              id: true,
+              name: true,
+              class: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+          exam: {
+            include: {
+              lesson: {
+                include: {
+                  subject: true,
+                  class: true,
+                },
               },
             },
           },
         },
-        exam: {
-          include: {
-            lesson: {
-              include: {
-                subject: true,
-                class: true,
-              },
-            },
-          },
-        },
-      },
+      });
+      return { result, error: null };
     });
 
+    if (outcome.error) return outcome;
     revalidatePath("/list/results");
-    return {
-      result,
-      error: null,
-    };
+    return outcome;
   } catch (error) {
     console.error("Failed to create result:", error);
+    if (getDatabaseErrorCode(error) === "P2034") {
+      return {
+        result: null,
+        error: "The exam changed while saving. Refresh and retry.",
+      };
+    }
     return {
       result: null,
       error: "Failed to create result. Please try again.",
@@ -2858,58 +2862,65 @@ export async function updateExam(id: string, input: CreateExamInput) {
       };
     }
 
-    // First check if the exam exists
-    const existingExam = await prisma.exam.findUnique({
-      where: { id },
-      include: { lesson: { select: { teacherId: true } } },
-    });
-
-    if (!existingExam) {
-      return {
-        exam: null,
-        error: "Exam not found. It may have been deleted.",
-      };
-    }
-    if (!isLessonOwner(auth, existingExam.lesson.teacherId)) {
-      return {
-        exam: null,
-        error: "You can only manage exams for your own lessons.",
-      };
-    }
-
-    const targetLesson = await prisma.lesson.findUnique({
-      where: { id: input.lessonId },
-      select: { id: true, teacherId: true },
-    });
-    if (!targetLesson) {
-      return { exam: null, error: "The selected lesson does not exist." };
-    }
-    if (!isLessonOwner(auth, targetLesson.teacherId)) {
-      return { exam: null, error: "You can only move exams to your own lessons." };
-    }
-    if (input.lessonId !== existingExam.lessonId) {
-      const resultCount = await prisma.result.count({ where: { examId: id } });
-      if (resultCount > 0) {
+    return await prisma.$transaction(async (tx) => {
+      const existingExam = await tx.exam.findUnique({
+        where: { id },
+        include: { lesson: { select: { teacherId: true } } },
+      });
+      if (!existingExam) {
         return {
           exam: null,
-          error: "An exam with recorded results cannot be moved to another lesson.",
+          error: "Exam not found. It may have been deleted.",
         };
       }
-    }
+      if (!isLessonOwner(auth, existingExam.lesson.teacherId)) {
+        return {
+          exam: null,
+          error: "You can only manage exams for your own lessons.",
+        };
+      }
 
-    const exam = await prisma.exam.update({
-      where: { id },
-      data: {
-        title: input.title,
-        startTime: new Date(input.startTime),
-        endTime: new Date(input.endTime),
-        lessonId: input.lessonId,
-        examType: input.examType,
-      },
+      const targetLesson = await tx.lesson.findUnique({
+        where: { id: input.lessonId },
+        select: { id: true, teacherId: true },
+      });
+      if (!targetLesson) {
+        return { exam: null, error: "The selected lesson does not exist." };
+      }
+      if (!isLessonOwner(auth, targetLesson.teacherId)) {
+        return { exam: null, error: "You can only move exams to your own lessons." };
+      }
+      if (input.lessonId !== existingExam.lessonId) {
+        const resultCount = await tx.result.count({ where: { examId: id } });
+        if (resultCount > 0) {
+          return {
+            exam: null,
+            error: "An exam with recorded results cannot be moved to another lesson.",
+          };
+        }
+      }
+
+      const exam = await tx.exam.update({
+        where: { id },
+        data: {
+          title: input.title,
+          startTime: new Date(input.startTime),
+          endTime: new Date(input.endTime),
+          lessonId: input.lessonId,
+          examType: input.examType,
+        },
+      });
+      return { exam, error: null };
     });
-    return { exam, error: null };
   } catch (error: any) {
     console.error("Failed to update exam:", error);
+
+    if (error.code === "P2034") {
+      return {
+        exam: null,
+        error: "The exam changed while updating. Refresh and retry.",
+      };
+    }
 
     // Handle specific Prisma errors
     if (error.code === "P2025") {
