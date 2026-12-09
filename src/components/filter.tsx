@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,14 +13,15 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Separator } from "@/components/ui/separator";
 import Image from "next/image";
 
-interface FilterOption {
+export interface FilterOption {
   label: string;
   value: string;
   default?: string;
 }
 
-interface FilterGroup {
+export interface FilterGroup {
   title: string;
+  key?: string;
   options: FilterOption[];
   default?: string;
 }
@@ -34,20 +35,41 @@ export function FilterPopover({ filterGroups }: FilterPopoverProps) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const router = useRouter();
 
-  useEffect(() => {
+  const getParamKey = (group: FilterGroup) =>
+    group.key || group.title.toLowerCase();
+
+  const loadFiltersFromUrl = () => {
     const query = new URLSearchParams(window.location.search);
     const initialFilters = filterGroups.reduce((acc, group) => {
-      acc[group.title] = query.get(group.title.toLowerCase()) || group.options.find(option => option.default)?.value || "";
+      const paramKey = getParamKey(group);
+      acc[group.title] =
+        query.get(paramKey) ??
+        group.options.find((option) => option.default)?.value ??
+        "";
       return acc;
     }, {} as Record<string, string>);
     setFilters(initialFilters);
-  }, [filterGroups]);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      loadFiltersFromUrl();
+    }
+    setOpen(nextOpen);
+  };
 
   const handleApplyFilters = () => {
     const params = new URLSearchParams(window.location.search);
-    Object.keys(filters).forEach(key => {
-      params.set(key.toLowerCase(), filters[key]);
+    filterGroups.forEach((group) => {
+      const key = getParamKey(group);
+      const value = filters[group.title];
+      if (value) {
+        params.set(key, value);
+      } else {
+        params.delete(key);
+      }
     });
+    params.set("page", "1");
     router.push(`${window.location.pathname}?${params}`);
     setOpen(false);
   };
@@ -58,7 +80,10 @@ export function FilterPopover({ filterGroups }: FilterPopoverProps) {
       return acc;
     }, {} as Record<string, string>);
     setFilters(resetFilters);
-    router.push(window.location.pathname);
+    const params = new URLSearchParams(window.location.search);
+    filterGroups.forEach((group) => params.delete(getParamKey(group)));
+    params.set("page", "1");
+    router.push(`${window.location.pathname}?${params}`);
     setOpen(false);
   };
 
@@ -67,9 +92,13 @@ export function FilterPopover({ filterGroups }: FilterPopoverProps) {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <button className="w-8 h-8 flex items-center justify-center rounded-full bg-aamYellow">
+        <button
+          type="button"
+          aria-label="Filter list"
+          className="flex size-8 items-center justify-center rounded-full bg-aamYellow"
+        >
           <Image src="/filter.png" alt="" width={14} height={14} />
         </button>
       </PopoverTrigger>

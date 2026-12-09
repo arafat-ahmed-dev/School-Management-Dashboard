@@ -3,10 +3,11 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import { Prisma, Lesson, Subject, Class, Teacher } from "@prisma/client";
+import { Prisma, Lesson, Subject, Class, Teacher, Day } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type LessonList = Lesson & { subject: Subject | null } & { class: Class } & {
   teacher: Teacher;
@@ -120,6 +121,16 @@ const LessonListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.LessonWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Day",
+      key: "day",
+      options: Object.values(Day).map((day) => ({
+        label: day.charAt(0) + day.slice(1).toLowerCase(),
+        value: day,
+      })),
+    },
+  ];
 
   // Apply role-based filtering
   if (role === "student") {
@@ -158,6 +169,11 @@ const LessonListPage = async ({
             equals: value, // Use `equals` for ObjectId fields
           };
           break;
+        case "day":
+          if (Object.values(Day).includes(value as Day)) {
+            query.day = value as Day;
+          }
+          break;
         case "search":
           query.OR = [
             { name: { contains: value, mode: "insensitive" } },
@@ -174,6 +190,11 @@ const LessonListPage = async ({
     }
   }
 
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.LessonOrderByWithRelationInput = {
+    name: sortDirection,
+  };
+
   const [data, count] = await prisma.$transaction([
     prisma.lesson.findMany({
       where: query,
@@ -184,9 +205,7 @@ const LessonListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        name: "asc", // Sort by className in ascending order
-      },
+      orderBy,
     }),
     prisma.lesson.count({ where: query }),
   ]);
@@ -204,12 +223,8 @@ const LessonListPage = async ({
               {role === "student" || role === "parent" ? "My Lessons" : "All Lessons"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="lesson names" />
               {role === "admin" && <FormModel table="lesson" type="create" />}
             </div>
           </div>

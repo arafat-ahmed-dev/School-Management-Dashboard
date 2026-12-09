@@ -9,6 +9,8 @@ import { Prisma, Result, Student, Exam, Assignment } from "@prisma/client";
 import Image from "next/image";
 import Link from "next/link";
 import prisma from "../../../../../prisma";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 // import DataService from "@/services/data-service";
 // import ClientResultPage from "./ClientResultPage";
@@ -35,6 +37,16 @@ const ResultPage = async ({
 
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
+  const filterGroups = [
+    {
+      title: "Result source",
+      key: "source",
+      options: [
+        { label: "Exam", value: "exam" },
+        { label: "Assignment", value: "assignment" },
+      ],
+    },
+  ];
 
   // Role-based query filtering
   const query: Prisma.ResultWhereInput = {};
@@ -72,11 +84,23 @@ const ResultPage = async ({
             },
           ];
           break;
+        case "source":
+          if (value === "exam") {
+            query.examId = { not: null };
+          } else if (value === "assignment") {
+            query.assignmentId = { not: null };
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "asc" ? "asc" : "desc";
+  const orderBy: Prisma.ResultOrderByWithRelationInput = {
+    score: sortDirection,
+  };
 
   const [data, count] = await prisma.$transaction([
     prisma.result.findMany({
@@ -96,9 +120,7 @@ const ResultPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        id: "desc",
-      },
+      orderBy,
     }),
     prisma.result.count({ where: query }),
   ]);
@@ -239,12 +261,8 @@ const ResultPage = async ({
                 : "All Results"}
             </h1>
             <div className="flex items-center gap-3 self-end">
-              <button className="flex size-9 items-center justify-center rounded-lg bg-gray-100 shadow-sm transition-colors duration-200 hover:bg-gray-200">
-                <Image src="/filter.png" alt="" width={16} height={16} />
-              </button>
-              <button className="flex size-9 items-center justify-center rounded-lg bg-gray-100 shadow-sm transition-colors duration-200 hover:bg-gray-200">
-                <Image src="/sort.png" alt="" width={16} height={16} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="scores" defaultOrder="desc" />
               {currentUserRole === "admin" && (
                 <FormModel table="result" type="create" />
               )}

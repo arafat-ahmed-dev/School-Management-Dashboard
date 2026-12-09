@@ -4,9 +4,10 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { Prisma, Class, Grade, Teacher } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type ClassList = Class & {
   grade: Grade;
@@ -91,7 +92,20 @@ const ClassListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.ClassWhereInput = {};
-  const orderBy: Prisma.ClassOrderByWithRelationInput = { name: "asc" }; // Add sorting by name
+  const grades = await prisma.grade.findMany({
+    select: { id: true, level: true },
+    orderBy: { level: "asc" },
+  });
+  const filterGroups = [
+    {
+      title: "Grade",
+      key: "gradeId",
+      options: grades.map((grade) => ({
+        label: `Grade ${grade.level}`,
+        value: grade.id,
+      })),
+    },
+  ];
 
   // Apply role-based filtering
   if (role === "student") {
@@ -133,11 +147,21 @@ const ClassListPage = async ({
             },
           ];
           break;
+        case "gradeId":
+          if (grades.some((grade) => grade.id === value)) {
+            query.gradeId = value;
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.ClassOrderByWithRelationInput = {
+    name: sortDirection,
+  };
 
   const [data, count] = await prisma.$transaction([
     prisma.class.findMany({
@@ -155,7 +179,7 @@ const ClassListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy, // Apply sorting
+      orderBy,
     }),
     prisma.class.count({ where: query }),
   ]);
@@ -173,12 +197,8 @@ const ClassListPage = async ({
               {role === "student" || role === "parent" ? "My Classes" : "All Classes"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="class names" />
               {role === "admin" && <FormModel table="class" type="create" />}
             </div>
           </div>
