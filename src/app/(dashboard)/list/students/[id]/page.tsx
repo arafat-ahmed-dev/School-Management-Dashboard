@@ -192,11 +192,11 @@ const SingleStudentPage = async ({ params }: { params: { id: string } }) => {
           {showPerformance && (
             <IndividualPerformance
               type="student"
-              data={{
-                averageScore: performance.overallAverage,
-                attendancePercentage: studentData.attendancePercentage,
-              }}
-              studentId={studentId}
+              averageScore={performance.overallAverage}
+              resultCount={performance.results.length}
+              subjects={performance.performanceData}
+              attendancePercentage={studentData.attendancePercentage}
+              attendanceRecordCount={studentData.attendanceRecordCount}
             />
           )}
           <Announcements />
