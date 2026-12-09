@@ -9,10 +9,24 @@ import Link from "next/link";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 
-type StudnetList = Student & {
-  class: Class;
-  grade: Grade;
-  Parent: { name: string; phone: string } | null;
+type StudentList = Pick<
+  Student,
+  | "id"
+  | "name"
+  | "username"
+  | "email"
+  | "parentId"
+  | "classId"
+  | "phone"
+  | "address"
+  | "bloodType"
+  | "sex"
+  | "birthDate"
+  | "img"
+> & {
+  class: Pick<Class, "id" | "name" | "classId"> | null;
+  grade: Pick<Grade, "id" | "level"> | null;
+  Parent: { name: string; phone: string | null } | null;
 };
 
 const StudentListPage = async ({
@@ -77,7 +91,7 @@ const StudentListPage = async ({
       : []),
   ];
 
-  const renderRow = (item: StudnetList) => (
+  const renderRow = (item: StudentList) => (
     <tr
       key={item.id}
       className="border-b border-gray-200 text-sm even:bg-slate-50 hover:bg-aamPurpleLight"
@@ -98,7 +112,7 @@ const StudentListPage = async ({
       <td className="hidden p-2 md:table-cell">{item.id}</td>
       <td className="hidden p-2 md:table-cell">
         <span className="rounded-full bg-aamSkyLight px-2 py-1 text-xs">
-          {item.grade.level}
+          {item.grade?.level ?? "N/A"}
         </span>
       </td>
       <td className="hidden p-2 md:table-cell">
@@ -182,9 +196,21 @@ const StudentListPage = async ({
   const [data, count] = await Promise.all([
     prisma.student.findMany({
       where: query,
-      include: {
-        class: true,
-        grade: true,
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        parentId: true,
+        classId: true,
+        phone: true,
+        address: true,
+        bloodType: true,
+        sex: true,
+        birthDate: true,
+        img: true,
+        class: { select: { id: true, name: true, classId: true } },
+        grade: { select: { id: true, level: true } },
         Parent: {
           select: {
             name: true,

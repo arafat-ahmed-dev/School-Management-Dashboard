@@ -8,7 +8,10 @@ import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { Prisma, Parent, Student } from "@prisma/client";
 
-type ParentList = Parent & { students: Student[] };
+type ParentList = Pick<
+  Parent,
+  "id" | "name" | "username" | "email" | "phone" | "address" | "img" | "type"
+> & { students: Pick<Student, "id" | "name">[] };
 
 const ParentListPage = async ({
   searchParams,
@@ -120,8 +123,18 @@ const ParentListPage = async ({
   const [data, count] = await Promise.all([
     prisma.parent.findMany({
       where: query,
-      include: {
-        students: true,
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        phone: true,
+        address: true,
+        img: true,
+        type: true,
+        students: {
+          select: { id: true, name: true },
+        },
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
