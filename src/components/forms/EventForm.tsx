@@ -102,7 +102,7 @@ const EventForm = ({ type, data, onSuccess }: {
                 description: formData.description,
                 startTime: formData.startTime,
                 endTime: formData.endTime,
-                ...(formData.classId && { classId: formData.classId }),
+                classId: formData.classId || null,
             };
 
             if (type === "create") {

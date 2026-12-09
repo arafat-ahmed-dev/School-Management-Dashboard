@@ -43,12 +43,9 @@ const NavigationLoader = () => {
     };
 
     document.addEventListener("click", handleClick);
-    const handlePopState = () => setIsNavigating(true);
-    window.addEventListener("popstate", handlePopState);
 
     return () => {
       document.removeEventListener("click", handleClick);
-      window.removeEventListener("popstate", handlePopState);
     };
   }, []);
 

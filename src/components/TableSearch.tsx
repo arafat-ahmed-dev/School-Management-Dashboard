@@ -10,7 +10,12 @@ const TableSearch = () => {
     e.preventDefault();
     const data = (e.currentTarget[0] as HTMLInputElement).value;
     const params = new URLSearchParams(window.location.search);
-    params.set("search", String(data));
+    if (data.trim()) {
+      params.set("search", data.trim());
+    } else {
+      params.delete("search");
+    }
+    params.set("page", "1");
     router.push(`${window.location.pathname}?${params}`);
   };
   return (

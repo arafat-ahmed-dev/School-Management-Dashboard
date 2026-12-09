@@ -3,10 +3,11 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Prisma, Subject, Teacher } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type SubjectList = Subject & {
   teachers: Teacher[];
@@ -100,6 +101,16 @@ const SubjectListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.SubjectWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Teacher assignment",
+      key: "teacherAssignment",
+      options: [
+        { label: "Has teachers", value: "assigned" },
+        { label: "No teachers", value: "unassigned" },
+      ],
+    },
+  ];
 
   // Apply role-based filtering
   if (role === "student") {
@@ -140,11 +151,26 @@ const SubjectListPage = async ({
         case "search":
           query.name = { contains: value, mode: "insensitive" };
           break;
+        case "teacherAssignment":
+          if (value === "assigned" || value === "unassigned") {
+            query.AND = [
+              {
+                teachers:
+                  value === "assigned" ? { some: {} } : { none: {} },
+              },
+            ];
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.SubjectOrderByWithRelationInput = {
+    name: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.subject.findMany({
@@ -159,9 +185,7 @@ const SubjectListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        name: "asc",
-      },
+      orderBy,
     }),
     prisma.subject.count({ where: query }),
   ]);
@@ -180,12 +204,8 @@ const SubjectListPage = async ({
               {role === "student" || role === "parent" || role === "teacher" ? "My Subjects" : "All Subjects"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="subject names" />
               {role === "admin" && <FormModel table="subject" type="create" />}
             </div>
           </div>
