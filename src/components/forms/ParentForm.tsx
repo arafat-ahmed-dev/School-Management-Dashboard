@@ -71,6 +71,7 @@ const ParentForm = ({
         resolver: zodResolver(schema),
         defaultValues: {
             ...data,
+            img: undefined,
             firstName: initialFirstName,
             lastName: initialLastName,
         },

@@ -1155,6 +1155,18 @@ async function getStudentRelations(classId: string, parentId: string) {
   };
 }
 
+async function loadStudentRelations(classId: string, parentId: string) {
+  try {
+    return await getStudentRelations(classId, parentId);
+  } catch (error) {
+    console.error("Error validating student relations:", error);
+    return {
+      error: "Could not verify the selected class and parent. Please try again.",
+      relations: null,
+    };
+  }
+}
+
 export async function createStudent(formData: StudentFormData) {
   const auth = await requireServerRole(["admin"]);
   if (!auth.authorized) return { success: false, error: auth.error };
@@ -1166,7 +1178,7 @@ export async function createStudent(formData: StudentFormData) {
   if (Number.isNaN(birthDate.getTime())) {
     return { success: false, error: "A valid birthday is required." };
   }
-  const studentRelations = await getStudentRelations(
+  const studentRelations = await loadStudentRelations(
     formData.classId,
     formData.parentId
   );
@@ -1214,7 +1226,7 @@ export async function updateStudent(id: string, formData: StudentFormData) {
   if (formData.password && formData.password.length < 8) {
     return { success: false, error: "Password must be at least 8 characters." };
   }
-  const studentRelations = await getStudentRelations(
+  const studentRelations = await loadStudentRelations(
     formData.classId,
     formData.parentId
   );
