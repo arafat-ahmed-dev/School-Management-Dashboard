@@ -34,6 +34,31 @@ const sendMessageSchema = z.object({
   subject: z.string().trim().min(1).max(120),
   content: z.string().trim().min(1).max(5000),
 });
+
+type MessageSubmissionMatch = {
+  senderId: string;
+  senderRole: MessageRole;
+  recipientId: string;
+  recipientRole: MessageRole;
+  subject: string;
+  content: string;
+};
+
+function isMessageSubmissionRetry(
+  existing: MessageSubmissionMatch | null,
+  expected: MessageSubmissionMatch
+): boolean {
+  return Boolean(
+    existing &&
+      existing.senderId === expected.senderId &&
+      existing.senderRole === expected.senderRole &&
+      existing.recipientId === expected.recipientId &&
+      existing.recipientRole === expected.recipientRole &&
+      existing.subject === expected.subject &&
+      existing.content === expected.content
+  );
+}
+
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
@@ -1449,6 +1474,33 @@ export async function sendMessage(input: {
     return { success: false, error: "Enter a valid recipient, subject, and message." };
   }
 
+  const expectedSubmission: MessageSubmissionMatch = {
+    senderId: auth.userId,
+    senderRole: messageRoleMap[auth.role],
+    recipientId: parsed.data.recipientId,
+    recipientRole: messageRoleMap[parsed.data.recipientRole],
+    subject: parsed.data.subject,
+    content: parsed.data.content,
+  };
+  const existingSubmission = await prisma.message.findUnique({
+    where: { id: parsed.data.id },
+    select: {
+      senderId: true,
+      senderRole: true,
+      recipientId: true,
+      recipientRole: true,
+      subject: true,
+      content: true,
+    },
+  });
+  if (existingSubmission) {
+    if (isMessageSubmissionRetry(existingSubmission, expectedSubmission)) {
+      revalidatePath("/list/messages");
+      return { success: true };
+    }
+    return { success: false, error: "Message submission ID is already in use." };
+  }
+
   const sender = await getApprovedMessageUser(auth.role, auth.userId);
   if (!sender) {
     return { success: false, error: "Your account must be approved to send messages." };
@@ -1466,14 +1518,14 @@ export async function sendMessage(input: {
     await prisma.message.create({
       data: {
         id: parsed.data.id,
-        senderId: sender.id,
-        senderRole: messageRoleMap[auth.role],
+        senderId: expectedSubmission.senderId,
+        senderRole: expectedSubmission.senderRole,
         senderName: sender.name,
-        recipientId: recipient.id,
-        recipientRole: messageRoleMap[parsed.data.recipientRole],
+        recipientId: expectedSubmission.recipientId,
+        recipientRole: expectedSubmission.recipientRole,
         recipientName: recipient.name,
-        subject: parsed.data.subject,
-        content: parsed.data.content,
+        subject: expectedSubmission.subject,
+        content: expectedSubmission.content,
         readAt: null,
       },
     });
@@ -1491,14 +1543,7 @@ export async function sendMessage(input: {
         content: true,
       },
     });
-    if (
-      existing?.senderId !== sender.id ||
-      existing.senderRole !== messageRoleMap[auth.role] ||
-      existing.recipientId !== recipient.id ||
-      existing.recipientRole !== messageRoleMap[parsed.data.recipientRole] ||
-      existing.subject !== parsed.data.subject ||
-      existing.content !== parsed.data.content
-    ) {
+    if (!isMessageSubmissionRetry(existing, expectedSubmission)) {
       return { success: false, error: "Message submission ID is already in use." };
     }
   }

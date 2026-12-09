@@ -73,7 +73,7 @@ const StudentForm = ({
       parentId: data?.parentId || "",
     },
   });
-  const uploadedImage = useRef<{ file: File; path: string } | null>(null);
+  const uploadedImagePath = useRef<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [classes, setClasses] = useState<
     Array<{ id: string; name: string; classId: string }>
@@ -106,13 +106,13 @@ const StudentForm = ({
 
     setIsSubmitting(true);
     try {
-      let imagePath = uploadedImage.current?.path || data?.img || undefined;
+      let imagePath = uploadedImagePath.current || data?.img || undefined;
       const selectedFile = formData.img instanceof File
         ? formData.img
         : formData.img?.[0];
       if (
         selectedFile instanceof File &&
-        uploadedImage.current?.file !== selectedFile
+        !uploadedImagePath.current
       ) {
         const imageFormData = new FormData();
         imageFormData.append("img", selectedFile);
@@ -121,7 +121,7 @@ const StudentForm = ({
           throw new Error(uploadResult.error || "Failed to upload image.");
         }
         imagePath = uploadResult.imagePath;
-        uploadedImage.current = { file: selectedFile, path: imagePath };
+        uploadedImagePath.current = imagePath;
       }
 
       const studentData: StudentFormValues = {
@@ -139,7 +139,7 @@ const StudentForm = ({
       if (!result.success) {
         throw new Error(result.error || "Student could not be saved.");
       }
-      uploadedImage.current = null;
+      uploadedImagePath.current = null;
       toast.success(`Student ${type === "create" ? "created" : "updated"} successfully.`);
       onSuccess?.();
     } catch (error) {
@@ -299,7 +299,7 @@ const StudentForm = ({
             accept="image/*"
             {...imageRegistration}
             onChange={(event) => {
-              uploadedImage.current = null;
+              uploadedImagePath.current = null;
               imageRegistration.onChange(event);
             }}
             className="hidden"
