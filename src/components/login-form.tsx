@@ -198,13 +198,13 @@ export function LoginForm({
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-0">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2">
             {DEMO_ACCOUNTS.map((account) => (
               <div
                 key={account.role}
                 className="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-3 text-sm dark:border-gray-700 dark:bg-gray-800"
               >
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold text-gray-900 dark:text-gray-100">
                     {account.role}
                   </p>
@@ -216,7 +216,7 @@ export function LoginForm({
                   type="button"
                   disabled={loading}
                   onClick={() => handleQuickLogin(account.role, account.username, account.password)}
-                  className="rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
+                  className="shrink-0 whitespace-nowrap rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
                 >
                   Quick Login &rarr;
                 </button>
