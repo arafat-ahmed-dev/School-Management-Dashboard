@@ -7,17 +7,26 @@ const MessagesPage = async () => {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) redirect("/");
 
-  const [inbox, sent, recipients] = await Promise.all([
+  const [inbox, sent, recipientResult] = await Promise.all([
     getInboxMessages(),
     getSentMessages(),
-    getMessageRecipients(),
+    getMessageRecipients()
+      .then((recipients) => ({ recipients, error: null }))
+      .catch((error) => {
+        console.error("Failed to load message recipients:", error);
+        return {
+          recipients: [],
+          error: "Could not load approved recipients. Retry to compose a message.",
+        };
+      }),
   ]);
 
   return (
     <MessagesClient
       inbox={inbox}
       sent={sent}
-      recipients={recipients}
+      recipients={recipientResult.recipients}
+      recipientError={recipientResult.error}
       canCompose={auth.role === "admin" || auth.role === "teacher"}
     />
   );

@@ -8,7 +8,13 @@ import { writeFile } from "fs/promises";
 import { join } from "path";
 import { Prisma } from "@prisma/client";
 import { requireServerRole, type AuthResult, type UserRole } from "@/lib/access-control";
-import type { MessageItem, MessageRecipient, MessageRole } from "@/lib/messages";
+import type {
+  MessageCursor,
+  MessageItem,
+  MessagePage,
+  MessageRecipient,
+  MessageRole,
+} from "@/lib/messages";
 import { z } from "zod";
 
 type AuthorizedUser = Extract<AuthResult, { authorized: true }>;
@@ -22,6 +28,7 @@ const messageRoleMap: Record<UserRole, MessageRole> = {
 
 const messageRecipientRoleSchema = z.enum(["admin", "teacher", "student", "parent"]);
 const sendMessageSchema = z.object({
+  id: z.string().regex(/^[a-f\d]{24}$/i, "Invalid submission ID."),
   recipientId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid recipient."),
   recipientRole: messageRecipientRoleSchema,
   subject: z.string().trim().min(1).max(120),
@@ -1342,35 +1349,35 @@ export async function deleteParent(id: string) {
     return { success: false, error: "Failed to delete parent" };
   }
 }
-export async function deleteMessage(id: string) {
+export async function deleteMessage(id: string, folder: "inbox" | "sent") {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return { success: false, error: auth.error };
-
-  const role = messageRoleMap[auth.role];
-  const sent = await prisma.message.updateMany({
-    where: {
-      id,
-      senderId: auth.userId,
-      senderRole: role,
-      senderDeleted: false,
-    },
-    data: { senderDeleted: true },
-  });
-  if (sent.count > 0) {
-    revalidatePath("/list/messages");
-    return { success: true };
+  if (typeof id !== "string" || !id.trim()) {
+    return { success: false, error: "Message ID is required." };
+  }
+  if (folder !== "inbox" && folder !== "sent") {
+    return { success: false, error: "Invalid message folder." };
   }
 
-  const received = await prisma.message.updateMany({
+  const role = messageRoleMap[auth.role];
+  const updated = await prisma.message.updateMany({
     where: {
       id,
-      recipientId: auth.userId,
-      recipientRole: role,
-      recipientDeleted: false,
+      ...(folder === "sent"
+        ? {
+            senderId: auth.userId,
+            senderRole: role,
+            senderDeleted: false,
+          }
+        : {
+            recipientId: auth.userId,
+            recipientRole: role,
+            recipientDeleted: false,
+          }),
     },
-    data: { recipientDeleted: true },
+    data: folder === "sent" ? { senderDeleted: true } : { recipientDeleted: true },
   });
-  if (received.count === 0) {
+  if (updated.count === 0) {
     return { success: false, error: "Message not found or no longer available." };
   }
 
@@ -1393,7 +1400,7 @@ export async function getMessageRecipients(): Promise<MessageRecipient[]> {
     }),
     prisma.student.findMany({
       where: { id: { not: auth.userId }, approved: "ACCEPTED" },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true },
     }),
     prisma.parent.findMany({
       where: { id: { not: auth.userId }, approved: "ACCEPTED" },
@@ -1410,6 +1417,7 @@ export async function getMessageRecipients(): Promise<MessageRecipient[]> {
 }
 
 export async function sendMessage(input: {
+  id: string;
   recipientId: string;
   recipientRole: string;
   subject: string;
@@ -1436,32 +1444,94 @@ export async function sendMessage(input: {
     return { success: false, error: "Recipient is not an approved account." };
   }
 
-  await prisma.message.create({
-    data: {
-      senderId: sender.id,
-      senderRole: messageRoleMap[auth.role],
-      senderName: sender.name,
-      recipientId: recipient.id,
-      recipientRole: messageRoleMap[parsed.data.recipientRole],
-      recipientName: recipient.name,
-      subject: parsed.data.subject,
-      content: parsed.data.content,
-    },
-  });
+  try {
+    await prisma.message.create({
+      data: {
+        id: parsed.data.id,
+        senderId: sender.id,
+        senderRole: messageRoleMap[auth.role],
+        senderName: sender.name,
+        recipientId: recipient.id,
+        recipientRole: messageRoleMap[parsed.data.recipientRole],
+        recipientName: recipient.name,
+        subject: parsed.data.subject,
+        content: parsed.data.content,
+        readAt: null,
+      },
+    });
+  } catch (error) {
+    if (getDatabaseErrorCode(error) !== "P2002") throw error;
+
+    const existing = await prisma.message.findUnique({
+      where: { id: parsed.data.id },
+      select: {
+        senderId: true,
+        senderRole: true,
+        recipientId: true,
+        recipientRole: true,
+        subject: true,
+        content: true,
+      },
+    });
+    if (
+      existing?.senderId !== sender.id ||
+      existing.senderRole !== messageRoleMap[auth.role] ||
+      existing.recipientId !== recipient.id ||
+      existing.recipientRole !== messageRoleMap[parsed.data.recipientRole] ||
+      existing.subject !== parsed.data.subject ||
+      existing.content !== parsed.data.content
+    ) {
+      return { success: false, error: "Message submission ID is already in use." };
+    }
+  }
 
   revalidatePath("/list/messages");
   return { success: true };
 }
 
-export async function getInboxMessages(): Promise<MessageItem[]> {
-  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
-  if (!auth.authorized) return [];
+const MESSAGE_PAGE_SIZE = 100;
 
-  return prisma.message.findMany({
+function messageCursorFilter(cursor?: MessageCursor): Prisma.MessageWhereInput {
+  if (!cursor) return {};
+  const createdAt = new Date(cursor.createdAt);
+  if (
+    !/^[a-f\d]{24}$/i.test(cursor.id) ||
+    Number.isNaN(createdAt.getTime())
+  ) {
+    throw new Error("Invalid message pagination cursor.");
+  }
+
+  return {
+    OR: [
+      { createdAt: { lt: createdAt } },
+      { createdAt, id: { lt: cursor.id } },
+    ],
+  };
+}
+
+function createMessagePage(messages: MessageItem[]): MessagePage {
+  const hasMore = messages.length > MESSAGE_PAGE_SIZE;
+  const currentPage = messages.slice(0, MESSAGE_PAGE_SIZE);
+  const lastMessage = currentPage[currentPage.length - 1];
+  return {
+    messages: currentPage,
+    hasMore,
+    nextCursor: hasMore && lastMessage
+      ? { id: lastMessage.id, createdAt: lastMessage.createdAt.toISOString() }
+      : null,
+  };
+}
+
+export async function getInboxMessages(cursor?: MessageCursor): Promise<MessagePage> {
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return { messages: [], nextCursor: null, hasMore: false };
+
+  const messages = await prisma.message.findMany({
     where: {
       recipientId: auth.userId,
       recipientRole: messageRoleMap[auth.role],
       recipientDeleted: false,
+      ...messageCursorFilter(cursor),
     },
     select: {
       id: true,
@@ -1476,20 +1546,22 @@ export async function getInboxMessages(): Promise<MessageItem[]> {
       createdAt: true,
       readAt: true,
     },
-    orderBy: { createdAt: "desc" },
-    take: 100,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MESSAGE_PAGE_SIZE + 1,
   });
+  return createMessagePage(messages);
 }
 
-export async function getSentMessages(): Promise<MessageItem[]> {
+export async function getSentMessages(cursor?: MessageCursor): Promise<MessagePage> {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
-  if (!auth.authorized) return [];
+  if (!auth.authorized) return { messages: [], nextCursor: null, hasMore: false };
 
-  return prisma.message.findMany({
+  const messages = await prisma.message.findMany({
     where: {
       senderId: auth.userId,
       senderRole: messageRoleMap[auth.role],
       senderDeleted: false,
+      ...messageCursorFilter(cursor),
     },
     select: {
       id: true,
@@ -1504,14 +1576,18 @@ export async function getSentMessages(): Promise<MessageItem[]> {
       createdAt: true,
       readAt: true,
     },
-    orderBy: { createdAt: "desc" },
-    take: 100,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: MESSAGE_PAGE_SIZE + 1,
   });
+  return createMessagePage(messages);
 }
 
 export async function markMessageAsRead(id: string) {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return { success: false, error: auth.error };
+  if (typeof id !== "string" || !id.trim()) {
+    return { success: false, error: "Message ID is required." };
+  }
 
   const where = {
     id,
@@ -1520,7 +1596,10 @@ export async function markMessageAsRead(id: string) {
     recipientDeleted: false,
   };
   const updated = await prisma.message.updateMany({
-    where: { ...where, readAt: null },
+    where: {
+      ...where,
+      OR: [{ readAt: null }, { readAt: { isSet: false } }],
+    },
     data: { readAt: new Date() },
   });
 
@@ -2596,14 +2675,28 @@ export async function getNotificationCounts() {
 
   const [announcements, messages] = await Promise.all([
     prisma.announcement.count({
-      where: { date: { gte: sevenDaysAgo } },
+      where: {
+        date: { gte: sevenDaysAgo },
+        ...(auth.role === "admin"
+          ? {}
+          : {
+              OR: [
+                { classId: null },
+                {
+                  classId: {
+                    in: (await getAccessibleClassIds(auth)) ?? [],
+                  },
+                },
+              ],
+            }),
+      },
     }),
     prisma.message.count({
       where: {
         recipientId: auth.userId,
         recipientRole: messageRoleMap[auth.role],
         recipientDeleted: false,
-        readAt: null,
+        OR: [{ readAt: null }, { readAt: { isSet: false } }],
       },
     }),
   ]);
