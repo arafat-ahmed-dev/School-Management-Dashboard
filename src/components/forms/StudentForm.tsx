@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import InputField from "../InputField";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   createStudent,
@@ -73,6 +73,7 @@ const StudentForm = ({
       parentId: data?.parentId || "",
     },
   });
+  const uploadedImage = useRef<{ file: File; path: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [classes, setClasses] = useState<
     Array<{ id: string; name: string; classId: string }>
@@ -105,11 +106,14 @@ const StudentForm = ({
 
     setIsSubmitting(true);
     try {
-      let imagePath = data?.img || undefined;
+      let imagePath = uploadedImage.current?.path || data?.img || undefined;
       const selectedFile = formData.img instanceof File
         ? formData.img
         : formData.img?.[0];
-      if (selectedFile instanceof File) {
+      if (
+        selectedFile instanceof File &&
+        uploadedImage.current?.file !== selectedFile
+      ) {
         const imageFormData = new FormData();
         imageFormData.append("img", selectedFile);
         const uploadResult = await uploadStudentImage(imageFormData);
@@ -117,6 +121,7 @@ const StudentForm = ({
           throw new Error(uploadResult.error || "Failed to upload image.");
         }
         imagePath = uploadResult.imagePath;
+        uploadedImage.current = { file: selectedFile, path: imagePath };
       }
 
       const studentData: StudentFormValues = {
@@ -134,6 +139,7 @@ const StudentForm = ({
       if (!result.success) {
         throw new Error(result.error || "Student could not be saved.");
       }
+      uploadedImage.current = null;
       toast.success(`Student ${type === "create" ? "created" : "updated"} successfully.`);
       onSuccess?.();
     } catch (error) {
@@ -143,6 +149,8 @@ const StudentForm = ({
       setIsSubmitting(false);
     }
   });
+
+  const imageRegistration = register("img");
 
   return (
     <form className="flex flex-col gap-8" onSubmit={onSubmit}>
@@ -289,7 +297,11 @@ const StudentForm = ({
             type="file"
             id="img"
             accept="image/*"
-            {...register("img")}
+            {...imageRegistration}
+            onChange={(event) => {
+              uploadedImage.current = null;
+              imageRegistration.onChange(event);
+            }}
             className="hidden"
           />
           {errors.img?.message && (
