@@ -82,14 +82,12 @@ const SubjectForm = ({
         (async () => {
             try {
                 const [teachersResult, classesResult, subjectsResult] = await Promise.all([
-                    getAllTeachers({ email: true }),
-                    getAllClasses({
-                        classId: true,
-                    }),
+                    getAllTeachers({ includeEmail: true }),
+                    getAllClasses(),
                     getAllSubjects({
-                        code: true,
-                        subjectId: true,
-                        classes: true
+                        includeCode: true,
+                        includeSubjectId: true,
+                        includeClasses: true
                     }),
                 ]);
                 setTeachers(teachersResult || []);

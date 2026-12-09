@@ -6,95 +6,201 @@ import { numberToDay } from "@/lib/types";
 import { hashPassword } from "@/lib/hash";
 import { writeFile } from "fs/promises";
 import { join } from "path";
-import { requireServerRole } from "@/lib/access-control";
+import { Prisma } from "@prisma/client";
+import { requireServerRole, type AuthResult } from "@/lib/access-control";
+
+type AuthorizedUser = Extract<AuthResult, { authorized: true }>;
+
+async function getAccessibleClassIds(
+  auth: AuthorizedUser
+): Promise<string[] | null> {
+  if (auth.role === "admin") return null;
+
+  if (auth.role === "teacher") {
+    const classes = await prisma.class.findMany({
+      where: {
+        OR: [
+          { supervisorId: auth.userId },
+          { lessons: { some: { teacherId: auth.userId } } },
+        ],
+      },
+      select: { id: true },
+    });
+    return classes.map(({ id }) => id);
+  }
+
+  if (auth.role === "student") {
+    const student = await prisma.student.findUnique({
+      where: { id: auth.userId },
+      select: { classId: true },
+    });
+    return student?.classId ? [student.classId] : [];
+  }
+
+  const children = await prisma.student.findMany({
+    where: { parentId: auth.userId },
+    select: { classId: true },
+  });
+  return Array.from(
+    new Set(children.flatMap(({ classId }) => classId ? [classId] : []))
+  );
+}
+
+async function getAccessibleStudentIds(
+  auth: AuthorizedUser
+): Promise<string[] | null> {
+  if (auth.role === "admin") return null;
+  if (auth.role === "student") return [auth.userId];
+
+  if (auth.role === "parent") {
+    const children = await prisma.student.findMany({
+      where: { parentId: auth.userId },
+      select: { id: true },
+    });
+    return children.map(({ id }) => id);
+  }
+
+  const classIds = await getAccessibleClassIds(auth);
+  const students = await prisma.student.findMany({
+    where: { classId: { in: classIds ?? [] } },
+    select: { id: true },
+  });
+  return students.map(({ id }) => id);
+}
+
+async function getAccessibleLessonIds(
+  auth: AuthorizedUser
+): Promise<string[] | null> {
+  if (auth.role === "admin") return null;
+
+  const where: Prisma.LessonWhereInput =
+    auth.role === "teacher"
+      ? { teacherId: auth.userId }
+      : { classId: { in: (await getAccessibleClassIds(auth)) ?? [] } };
+
+  const lessons = await prisma.lesson.findMany({
+    where,
+    select: { id: true },
+  });
+  return lessons.map(({ id }) => id);
+}
+
+function isLessonOwner(auth: AuthorizedUser, teacherId: string): boolean {
+  return auth.role === "admin" || teacherId === auth.userId;
+}
+
+function accessibleClassWhere(
+  classIds: string[] | null
+): Prisma.ClassWhereInput {
+  return classIds === null ? {} : { id: { in: classIds } };
+}
 
 // --- Get ALL Data Actions ---
-export async function getAllGrades(props?: Record<string, boolean>) {
+export async function getAllGrades() {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return [];
 
   return await prisma.grade.findMany({
-    select: { id: true, level: true, ...(props ?? {}) },
+    select: { id: true, level: true },
     orderBy: { level: "asc" },
   });
 }
 
-export async function getAllTeachers(props?: Record<string, boolean>) {
+export async function getAllTeachers(options?: { includeEmail?: boolean }) {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return [];
 
   return await prisma.teacher.findMany({
-    select: { id: true, name: true, ...(props ?? {}) },
-    orderBy: { name: "asc" },
-  });
-}
-
-export async function getAllSubjects(props?: Record<string, boolean>) {
-  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
-  if (!auth.authorized) return [];
-
-  const includeClasses = props?.classes;
-  const otherProps = { ...props };
-  delete otherProps.classes;
-
-  return await prisma.subject.findMany({
+    where: auth.role === "teacher" ? { id: auth.userId } : undefined,
     select: {
       id: true,
       name: true,
-      ...(includeClasses ? { classes: { select: { id: true } } } : {}),
-      ...otherProps,
+      ...(auth.role === "admin" && options?.includeEmail ? { email: true } : {}),
     },
     orderBy: { name: "asc" },
   });
 }
 
-export async function getAllClasses(props?: Record<string, boolean>) {
+export async function getAllSubjects(options?: {
+  includeCode?: boolean;
+  includeSubjectId?: boolean;
+  includeClasses?: boolean;
+}) {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return [];
 
+  const classIds = await getAccessibleClassIds(auth);
+
+  return await prisma.subject.findMany({
+    where:
+      auth.role === "admin"
+        ? undefined
+        : auth.role === "teacher"
+          ? { teachers: { some: { id: auth.userId } } }
+          : { classes: { some: { id: { in: classIds ?? [] } } } },
+    select: {
+      id: true,
+      name: true,
+      ...(options?.includeCode ? { code: true } : {}),
+      ...(options?.includeSubjectId ? { subjectId: true } : {}),
+      ...(options?.includeClasses
+        ? { classes: { select: { id: true } } }
+        : {}),
+    },
+    orderBy: { name: "asc" },
+  });
+}
+
+export async function getAllClasses() {
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return [];
+
+  const classIds = await getAccessibleClassIds(auth);
   return await prisma.class.findMany({
+    where: accessibleClassWhere(classIds),
     select: {
       id: true,
       name: true,
       classId: true,
-      ...(props ?? {}),
     },
     orderBy: { name: "asc" },
   });
 }
 
-export async function getAllStudents(props?: Record<string, boolean>) {
+export async function getAllStudents() {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return [];
 
+  const studentIds = await getAccessibleStudentIds(auth);
   return await prisma.student.findMany({
+    where: studentIds === null ? undefined : { id: { in: studentIds } },
     select: {
       id: true,
       name: true,
-      email: true,
+      ...(auth.role !== "teacher" ? { email: true } : {}),
       class: {
         select: {
           id: true,
           name: true,
         },
       },
-      ...(props ?? {}),
     },
     orderBy: { name: "asc" },
   });
 }
 
-export async function getAllLessons(props?: Record<string, boolean>) {
+export async function getAllLessons() {
     const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
     if (!auth.authorized) return { lessons: [], error: auth.error };
 
   try {
+    const lessonIds = await getAccessibleLessonIds(auth);
     const lessons = await prisma.lesson.findMany({
+      where: lessonIds === null ? undefined : { id: { in: lessonIds } },
       include: {
-        subject: true,
-        class: true,
-        teacher: true,
-        ...(props ?? {}),
+        subject: { select: { id: true, name: true } },
+        class: { select: { id: true, name: true, classId: true } },
+        teacher: { select: { id: true, name: true } },
       },
       orderBy: {
         startTime: "asc",
@@ -107,21 +213,22 @@ export async function getAllLessons(props?: Record<string, boolean>) {
   }
 }
 
-export async function getAllExams(props?: Record<string, boolean>) {
+export async function getAllExams() {
     const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
     if (!auth.authorized) return { exams: [], error: auth.error };
 
   try {
+    const lessonIds = await getAccessibleLessonIds(auth);
     const exams = await prisma.exam.findMany({
+      where: lessonIds === null ? undefined : { lessonId: { in: lessonIds } },
       include: {
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
-        ...(props ?? {}),
       },
       orderBy: {
         startTime: "asc",
@@ -210,6 +317,27 @@ export async function createLesson(input: CreateLessonInput) {
       classId,
       teacherId,
     } = input;
+
+    if (auth.role === "teacher") {
+      if (teacherId !== auth.userId) {
+        return { lesson: null, error: "You can only create lessons for yourself." };
+      }
+      const assignedSubject = await prisma.subject.findFirst({
+        where: {
+          id: subjectId,
+          teachers: { some: { id: auth.userId } },
+          classes: { some: { id: classId } },
+        },
+        select: { id: true },
+      });
+      if (!assignedSubject) {
+        return {
+          lesson: null,
+          error: "You can only create lessons for your assigned subjects and classes.",
+        };
+      }
+    }
+
     const startDate = new Date();
     const [startHour, startMinute] = startTime.split(":").map(Number);
     startDate.setHours(startHour, startMinute, 0, 0);
@@ -269,6 +397,9 @@ export async function deleteLesson(id: string) {
         success: false,
         error: "Lesson not found.",
       };
+    }
+    if (!isLessonOwner(auth, existingLesson.teacherId)) {
+      return { success: false, error: "You can only manage your own lessons." };
     }
 
     await prisma.exam.deleteMany({ where: { lessonId: id } });
@@ -331,6 +462,46 @@ export async function updateLesson(
       classId,
       teacherId,
     } = input;
+
+    const existingLesson = await prisma.lesson.findUnique({
+      where: { id },
+      select: { teacherId: true, subjectId: true, classId: true },
+    });
+    if (!existingLesson) {
+      return { lesson: null, error: "Lesson not found." };
+    }
+    if (!isLessonOwner(auth, existingLesson.teacherId)) {
+      return { lesson: null, error: "You can only manage your own lessons." };
+    }
+    if (auth.role === "teacher") {
+      if (teacherId && teacherId !== auth.userId) {
+        return {
+          lesson: null,
+          error: "You cannot reassign your lesson to another teacher.",
+        };
+      }
+      const targetSubjectId = subjectId ?? existingLesson.subjectId;
+      const targetClassId = classId ?? existingLesson.classId;
+      if (subjectId || classId) {
+        const assignedSubject = targetSubjectId
+          ? await prisma.subject.findFirst({
+              where: {
+                id: targetSubjectId,
+                teachers: { some: { id: auth.userId } },
+                classes: { some: { id: targetClassId } },
+              },
+              select: { id: true },
+            })
+          : null;
+        if (!assignedSubject) {
+          return {
+            lesson: null,
+            error: "You can only assign your lesson to your assigned subjects and classes.",
+          };
+        }
+      }
+    }
+
     const updateData: any = {};
     if (name) updateData.name = name;
     if (dayOfWeek !== undefined) {
@@ -449,6 +620,18 @@ export async function createTeacher(formData: TeacherFormData) {
         sex: formData.sex.toUpperCase() as "MALE" | "FEMALE",
         approved: "PENDING",
       },
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        phone: true,
+        address: true,
+        img: true,
+        birthday: true,
+        sex: true,
+        approved: true,
+      },
     });
     revalidatePath("/list/teachers");
     return { success: true, data: teacher };
@@ -493,6 +676,18 @@ export async function updateTeacher(id: string, formData: TeacherFormData) {
     const teacher = await prisma.teacher.update({
       where: { id },
       data: updateData,
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        phone: true,
+        address: true,
+        img: true,
+        birthday: true,
+        sex: true,
+        approved: true,
+      },
     });
     revalidatePath("/list/teachers");
     return { success: true, data: teacher };
@@ -514,14 +709,26 @@ export async function updateTeacher(id: string, formData: TeacherFormData) {
 }
 
 export async function getTeacherById(id: string) {
-    const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+    const auth = await requireServerRole(["admin"]);
     if (!auth.authorized) return { success: false, error: auth.error };
 
   try {
     const teacher = await prisma.teacher.findUnique({
       where: { id },
-      include: {
-        subjects: true,
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        email: true,
+        phone: true,
+        address: true,
+        img: true,
+        bloodType: true,
+        birthday: true,
+        sex: true,
+        subjects: {
+          select: { id: true, name: true, code: true, subjectId: true },
+        },
       },
     });
     if (!teacher) {
@@ -842,7 +1049,38 @@ export async function getAllResults() {
     if (!auth.authorized) return [];
 
   try {
+    let where: Prisma.ResultWhereInput | undefined;
+    if (auth.role !== "admin") {
+      const [studentIds, lessonIds] = await Promise.all([
+        getAccessibleStudentIds(auth),
+        getAccessibleLessonIds(auth),
+      ]);
+      const [exams, assignments] = await Promise.all([
+        prisma.exam.findMany({
+          where: { lessonId: { in: lessonIds ?? [] } },
+          select: { id: true },
+        }),
+        prisma.assignment.findMany({
+          where: { lessonId: { in: lessonIds ?? [] } },
+          select: { id: true },
+        }),
+      ]);
+      where = {
+        OR: [
+          {
+            studentId: { in: studentIds ?? [] },
+            examId: { in: exams.map(({ id }) => id) },
+          },
+          {
+            studentId: { in: studentIds ?? [] },
+            assignmentId: { in: assignments.map(({ id }) => id) },
+          },
+        ],
+      };
+    }
+
     const results = await prisma.result.findMany({
+      where,
       include: {
         student: {
           select: {
@@ -860,8 +1098,8 @@ export async function getAllResults() {
           include: {
             lesson: {
               include: {
-                subject: true,
-                class: true,
+                subject: { select: { id: true, name: true } },
+                class: { select: { id: true, name: true, classId: true } },
               },
             },
           },
@@ -870,8 +1108,8 @@ export async function getAllResults() {
           include: {
             lesson: {
               include: {
-                subject: true,
-                class: true,
+                subject: { select: { id: true, name: true } },
+                class: { select: { id: true, name: true, classId: true } },
               },
             },
           },
@@ -904,6 +1142,7 @@ export async function createResult(input: CreateResultInput) {
     // Validate student exists
     const student = await prisma.student.findUnique({
       where: { id: input.studentId },
+      select: { id: true, classId: true },
     });
 
     if (!student) {
@@ -916,12 +1155,25 @@ export async function createResult(input: CreateResultInput) {
     // Validate exam exists
     const exam = await prisma.exam.findUnique({
       where: { id: input.examId },
+      include: { lesson: { select: { teacherId: true, classId: true } } },
     });
 
     if (!exam) {
       return {
         result: null,
         error: "Selected exam not found.",
+      };
+    }
+    if (!isLessonOwner(auth, exam.lesson.teacherId)) {
+      return {
+        result: null,
+        error: "You can only manage results for your own lessons.",
+      };
+    }
+    if (!student.classId || student.classId !== exam.lesson.classId) {
+      return {
+        result: null,
+        error: "The student must belong to the exam's class.",
       };
     }
 
@@ -1021,6 +1273,13 @@ export async function updateResult(
     // First check if the result exists
     const existingResult = await prisma.result.findUnique({
       where: { id },
+      include: {
+        student: { select: { classId: true } },
+        exam: { include: { lesson: { select: { teacherId: true, classId: true } } } },
+        assignment: {
+          include: { lesson: { select: { teacherId: true, classId: true } } },
+        },
+      },
     });
 
     if (!existingResult) {
@@ -1029,8 +1288,25 @@ export async function updateResult(
         error: "Result not found.",
       };
     }
+    const existingLesson =
+      existingResult.exam?.lesson ?? existingResult.assignment?.lesson;
+    if (
+      auth.role === "teacher" &&
+      (!existingLesson ||
+        (existingResult.exam &&
+          !isLessonOwner(auth, existingResult.exam.lesson.teacherId)) ||
+        (existingResult.assignment &&
+          !isLessonOwner(auth, existingResult.assignment.lesson.teacherId)))
+    ) {
+      return {
+        result: null,
+        error: "You can only manage results for your own lessons.",
+      };
+    }
 
     const updateData: any = {};
+    let targetLesson = existingLesson;
+    let targetStudentClassId = existingResult.student?.classId ?? null;
 
     // Validate score if provided
     if (input.score !== undefined) {
@@ -1071,6 +1347,7 @@ export async function updateResult(
     if (input.studentId) {
       const student = await prisma.student.findUnique({
         where: { id: input.studentId },
+        select: { id: true, classId: true },
       });
 
       if (!student) {
@@ -1080,12 +1357,14 @@ export async function updateResult(
         };
       }
       updateData.studentId = input.studentId;
+      targetStudentClassId = student.classId;
     }
 
     // Validate exam if provided
     if (input.examId) {
       const exam = await prisma.exam.findUnique({
         where: { id: input.examId },
+        include: { lesson: { select: { teacherId: true, classId: true } } },
       });
 
       if (!exam) {
@@ -1094,7 +1373,20 @@ export async function updateResult(
           error: "Selected exam not found.",
         };
       }
+      if (!isLessonOwner(auth, exam.lesson.teacherId)) {
+        return {
+          result: null,
+          error: "You can only move results to your own lessons.",
+        };
+      }
       updateData.examId = input.examId;
+      targetLesson = exam.lesson;
+    }
+    if (targetLesson && targetStudentClassId !== targetLesson.classId) {
+      return {
+        result: null,
+        error: "The student must belong to the exam's class.",
+      };
     }
 
     const result = await prisma.result.update({
@@ -1180,12 +1472,33 @@ export async function deleteResult(id: string) {
     // First check if the result exists
     const existingResult = await prisma.result.findUnique({
       where: { id },
+      include: {
+        exam: { include: { lesson: { select: { teacherId: true } } } },
+        assignment: {
+          include: { lesson: { select: { teacherId: true } } },
+        },
+      },
     });
 
     if (!existingResult) {
       return {
         success: false,
         error: "Result not found.",
+      };
+    }
+    const ownsAllRelatedLessons =
+      (!existingResult.exam ||
+        isLessonOwner(auth, existingResult.exam.lesson.teacherId)) &&
+      (!existingResult.assignment ||
+        isLessonOwner(auth, existingResult.assignment.lesson.teacherId));
+    if (
+      auth.role === "teacher" &&
+      (!ownsAllRelatedLessons ||
+        (!existingResult.exam && !existingResult.assignment))
+    ) {
+      return {
+        success: false,
+        error: "You can only manage results for your own lessons.",
       };
     }
 
@@ -1236,7 +1549,12 @@ export async function getAllEvents() {
     if (!auth.authorized) return [];
 
   try {
+    const classIds = await getAccessibleClassIds(auth);
     const events = await prisma.event.findMany({
+      where:
+        classIds === null
+          ? undefined
+          : { OR: [{ classId: null }, { classId: { in: classIds } }] },
       include: {
         class: {
           select: {
@@ -1525,7 +1843,12 @@ export async function getAllAnnouncements() {
     if (!auth.authorized) return [];
 
   try {
+    const classIds = await getAccessibleClassIds(auth);
     const announcements = await prisma.announcement.findMany({
+      where:
+        classIds === null
+          ? undefined
+          : { OR: [{ classId: null }, { classId: { in: classIds } }] },
       include: {
         class: {
           select: {
@@ -1823,12 +2146,19 @@ export async function createExam(input: CreateExamInput) {
 
     const lesson = await prisma.lesson.findUnique({
       where: { id: input.lessonId },
+      select: { id: true, teacherId: true },
     });
 
     if (!lesson) {
       return {
         exam: null,
         error: "The selected lesson does not exist.",
+      };
+    }
+    if (!isLessonOwner(auth, lesson.teacherId)) {
+      return {
+        exam: null,
+        error: "You can only manage exams for your own lessons.",
       };
     }
 
@@ -1884,6 +2214,7 @@ export async function updateExam(id: string, input: CreateExamInput) {
     // First check if the exam exists
     const existingExam = await prisma.exam.findUnique({
       where: { id },
+      include: { lesson: { select: { teacherId: true } } },
     });
 
     if (!existingExam) {
@@ -1891,6 +2222,23 @@ export async function updateExam(id: string, input: CreateExamInput) {
         exam: null,
         error: "Exam not found. It may have been deleted.",
       };
+    }
+    if (!isLessonOwner(auth, existingExam.lesson.teacherId)) {
+      return {
+        exam: null,
+        error: "You can only manage exams for your own lessons.",
+      };
+    }
+
+    const targetLesson = await prisma.lesson.findUnique({
+      where: { id: input.lessonId },
+      select: { id: true, teacherId: true },
+    });
+    if (!targetLesson) {
+      return { exam: null, error: "The selected lesson does not exist." };
+    }
+    if (!isLessonOwner(auth, targetLesson.teacherId)) {
+      return { exam: null, error: "You can only move exams to your own lessons." };
     }
 
     const exam = await prisma.exam.update({
@@ -1956,6 +2304,7 @@ export async function deleteExam(id: string) {
       where: { id },
       include: {
         results: true,
+        lesson: { select: { teacherId: true } },
       },
     });
 
@@ -1963,6 +2312,12 @@ export async function deleteExam(id: string) {
       return {
         success: false,
         error: "Exam not found.",
+      };
+    }
+    if (!isLessonOwner(auth, existingExam.lesson.teacherId)) {
+      return {
+        success: false,
+        error: "You can only manage exams for your own lessons.",
       };
     }
 
@@ -2031,13 +2386,15 @@ export async function getAllAssignments() {
     if (!auth.authorized) return [];
 
   try {
+    const lessonIds = await getAccessibleLessonIds(auth);
     const assignments = await prisma.assignment.findMany({
+      where: lessonIds === null ? undefined : { lessonId: { in: lessonIds } },
       include: {
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2078,12 +2435,19 @@ export async function createAssignment(input: CreateAssignmentInput) {
     // Check if lesson exists
     const lesson = await prisma.lesson.findUnique({
       where: { id: input.lessonId },
+      select: { id: true, teacherId: true },
     });
 
     if (!lesson) {
       return {
         assignment: null,
         error: "Selected lesson not found.",
+      };
+    }
+    if (!isLessonOwner(auth, lesson.teacherId)) {
+      return {
+        assignment: null,
+        error: "You can only manage assignments for your own lessons.",
       };
     }
 
@@ -2097,9 +2461,9 @@ export async function createAssignment(input: CreateAssignmentInput) {
       include: {
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2137,12 +2501,19 @@ export async function updateAssignment(
     // First check if the assignment exists
     const existingAssignment = await prisma.assignment.findUnique({
       where: { id },
+      include: { lesson: { select: { teacherId: true } } },
     });
 
     if (!existingAssignment) {
       return {
         assignment: null,
         error: "Assignment not found.",
+      };
+    }
+    if (!isLessonOwner(auth, existingAssignment.lesson.teacherId)) {
+      return {
+        assignment: null,
+        error: "You can only manage assignments for your own lessons.",
       };
     }
 
@@ -2173,12 +2544,19 @@ export async function updateAssignment(
       // Check if lesson exists
       const lesson = await prisma.lesson.findUnique({
         where: { id: input.lessonId },
+        select: { id: true, teacherId: true },
       });
 
       if (!lesson) {
         return {
           assignment: null,
           error: "Selected lesson not found.",
+        };
+      }
+      if (!isLessonOwner(auth, lesson.teacherId)) {
+        return {
+          assignment: null,
+          error: "You can only move assignments to your own lessons.",
         };
       }
       updateData.lessonId = input.lessonId;
@@ -2200,9 +2578,9 @@ export async function updateAssignment(
       include: {
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2253,6 +2631,7 @@ export async function deleteAssignment(id: string) {
       where: { id },
       include: {
         results: true,
+        lesson: { select: { teacherId: true } },
       },
     });
 
@@ -2260,6 +2639,12 @@ export async function deleteAssignment(id: string) {
       return {
         success: false,
         error: "Assignment not found.",
+      };
+    }
+    if (!isLessonOwner(auth, existingAssignment.lesson.teacherId)) {
+      return {
+        success: false,
+        error: "You can only manage assignments for your own lessons.",
       };
     }
 
@@ -2323,14 +2708,35 @@ export async function getAllAttendances() {
     if (!auth.authorized) return [];
 
   try {
+    let where: Prisma.AttendanceWhereInput | undefined;
+    if (auth.role !== "admin") {
+      const [studentIds, lessonIds] = await Promise.all([
+        getAccessibleStudentIds(auth),
+        getAccessibleLessonIds(auth),
+      ]);
+      where = {
+        studentId: { in: studentIds ?? [] },
+        ...(auth.role === "teacher"
+          ? { lessonId: { in: lessonIds ?? [] } }
+          : {}),
+      };
+    }
+
     const attendances = await prisma.attendance.findMany({
+      where,
       include: {
-        student: true,
+        student: {
+          select: {
+            id: true,
+            name: true,
+            class: { select: { id: true, name: true } },
+          },
+        },
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2363,7 +2769,7 @@ export async function createAttendance(input: CreateAttendanceInput) {
     // Check if student exists
     const student = await prisma.student.findUnique({
       where: { id: input.studentId },
-      include: { class: true },
+      select: { id: true, classId: true },
     });
 
     if (!student) {
@@ -2373,7 +2779,7 @@ export async function createAttendance(input: CreateAttendanceInput) {
       };
     }
 
-    if (!student.class) {
+    if (!student.classId) {
       return {
         attendance: null,
         error: "Selected student is not assigned to any class.",
@@ -2383,12 +2789,25 @@ export async function createAttendance(input: CreateAttendanceInput) {
     // Check if lesson exists
     const lesson = await prisma.lesson.findUnique({
       where: { id: input.lessonId },
+      select: { id: true, teacherId: true, classId: true },
     });
 
     if (!lesson) {
       return {
         attendance: null,
         error: "Selected lesson not found.",
+      };
+    }
+    if (!isLessonOwner(auth, lesson.teacherId)) {
+      return {
+        attendance: null,
+        error: "You can only manage attendance for your own lessons.",
+      };
+    }
+    if (student.classId !== lesson.classId) {
+      return {
+        attendance: null,
+        error: "The student must belong to the lesson's class.",
       };
     }
 
@@ -2420,12 +2839,18 @@ export async function createAttendance(input: CreateAttendanceInput) {
         lessonId: input.lessonId,
       },
       include: {
-        student: true,
+        student: {
+          select: {
+            id: true,
+            name: true,
+            class: { select: { id: true, name: true } },
+          },
+        },
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2464,6 +2889,9 @@ export async function updateAttendance(
     // First check if the attendance exists
     const existingAttendance = await prisma.attendance.findUnique({
       where: { id },
+      include: {
+        lesson: { select: { teacherId: true, classId: true } },
+      },
     });
 
     if (!existingAttendance) {
@@ -2472,8 +2900,15 @@ export async function updateAttendance(
         error: "Attendance record not found.",
       };
     }
+    if (!isLessonOwner(auth, existingAttendance.lesson.teacherId)) {
+      return {
+        attendance: null,
+        error: "You can only manage attendance for your own lessons.",
+      };
+    }
 
     const updateData: any = {};
+    let targetLesson = existingAttendance.lesson;
 
     if (input.date) {
       const date = new Date(input.date);
@@ -2490,7 +2925,7 @@ export async function updateAttendance(
       // Check if student exists
       const student = await prisma.student.findUnique({
         where: { id: input.studentId },
-        include: { class: true },
+        select: { id: true, classId: true },
       });
 
       if (!student) {
@@ -2500,7 +2935,7 @@ export async function updateAttendance(
         };
       }
 
-      if (!student.class) {
+      if (!student.classId) {
         return {
           attendance: null,
           error: "Selected student is not assigned to any class.",
@@ -2512,6 +2947,7 @@ export async function updateAttendance(
       // Check if lesson exists
       const lesson = await prisma.lesson.findUnique({
         where: { id: input.lessonId },
+        select: { id: true, teacherId: true, classId: true },
       });
 
       if (!lesson) {
@@ -2520,19 +2956,42 @@ export async function updateAttendance(
           error: "Selected lesson not found.",
         };
       }
+      if (!isLessonOwner(auth, lesson.teacherId)) {
+        return {
+          attendance: null,
+          error: "You can only move attendance to your own lessons.",
+        };
+      }
       updateData.lessonId = input.lessonId;
+      targetLesson = lesson;
+    }
+    const targetStudent = await prisma.student.findUnique({
+      where: { id: input.studentId ?? existingAttendance.studentId },
+      select: { classId: true },
+    });
+    if (!targetStudent?.classId || targetStudent.classId !== targetLesson.classId) {
+      return {
+        attendance: null,
+        error: "The student must belong to the lesson's class.",
+      };
     }
 
     const attendance = await prisma.attendance.update({
       where: { id },
       data: updateData,
       include: {
-        student: true,
+        student: {
+          select: {
+            id: true,
+            name: true,
+            class: { select: { id: true, name: true } },
+          },
+        },
         lesson: {
           include: {
-            subject: true,
-            class: true,
-            teacher: true,
+            subject: { select: { id: true, name: true } },
+            class: { select: { id: true, name: true, classId: true } },
+            teacher: { select: { id: true, name: true } },
           },
         },
       },
@@ -2582,12 +3041,19 @@ export async function deleteAttendance(id: string) {
     // First check if the attendance exists
     const existingAttendance = await prisma.attendance.findUnique({
       where: { id },
+      include: { lesson: { select: { teacherId: true } } },
     });
 
     if (!existingAttendance) {
       return {
         success: false,
         error: "Attendance record not found.",
+      };
+    }
+    if (!isLessonOwner(auth, existingAttendance.lesson.teacherId)) {
+      return {
+        success: false,
+        error: "You can only manage attendance for your own lessons.",
       };
     }
 

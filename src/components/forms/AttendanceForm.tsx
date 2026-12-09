@@ -60,7 +60,7 @@ const AttendanceForm = ({ type, data }: { type: "create" | "update"; data?: any 
     useEffect(() => {
         (async () => {
             // Only load lessons initially, load students when dropdown is opened
-            const lessonsResult = await getAllLessons({ subject: true, class: true });
+            const lessonsResult = await getAllLessons();
             if (lessonsResult.lessons) {
                 setLessons(lessonsResult.lessons);
             }
@@ -121,7 +121,7 @@ const AttendanceForm = ({ type, data }: { type: "create" | "update"; data?: any 
     const loadStudents = async () => {
         try {
             if (students.length === 0 || (type === "create" && students.length < 10)) {
-                const studentsData = await getAllStudents({ class: true });
+                const studentsData = await getAllStudents();
                 if (studentsData && Array.isArray(studentsData)) {
                     const studentsWithClasses = studentsData.filter(student => student.class);
                     setStudents(studentsWithClasses);

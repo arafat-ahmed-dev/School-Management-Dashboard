@@ -44,7 +44,7 @@ const AssignmentForm = ({ type, data }: { type: "create" | "update"; data?: any 
 
     useEffect(() => {
         (async () => {
-            const result = await getAllLessons({ subject: true, class: true });
+            const result = await getAllLessons();
             if (result.lessons) {
                 setLessons(result.lessons);
             }
