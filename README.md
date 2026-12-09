@@ -76,8 +76,10 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
    Create a `.env` file in the root directory and add the following:
    ```env
    DATABASE_URL="mongodb+srv://<Database-UserName>:<Database-Password>@cluster0.czb6d.mongodb.net/<Database-Name>"
-   NEXTAUTH_SECRET="your-secret-key"
+   NEXTAUTH_SECRET="<generate-a-strong-random-secret>"
+   NEXT_PUBLIC_ENABLE_DEMO_LOGIN="false"
    ```
+   Set `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` to `"true"` only for deployments where demo accounts should be available.
 
 5. **Run database migrations:**
    ```bash
