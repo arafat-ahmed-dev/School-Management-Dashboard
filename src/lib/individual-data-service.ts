@@ -31,6 +31,7 @@ export interface StudentData {
     phone: string | null;
   } | null;
   attendancePercentage: number;
+  attendanceRecordCount: number;
   totalLessons: number;
   averageScore: number | null;
   totalResults: number;
@@ -59,6 +60,7 @@ export interface TeacherData {
   }[];
   totalLessons: number;
   attendancePercentage: number;
+  attendanceRecordCount: number;
 }
 
 /**
@@ -238,12 +240,13 @@ export async function getStudentData(studentId: string): Promise<StudentData> {
         : 0;
 
     // Calculate average score
+    const gradedResults = student.result.filter((result) => result.maxScore > 0);
     let averageScore: number | null = null;
-    if (student.result.length > 0) {
-      const totalPercentages = student.result.reduce((sum, result) => {
+    if (gradedResults.length > 0) {
+      const totalPercentages = gradedResults.reduce((sum, result) => {
         return sum + (result.score / result.maxScore) * 100;
       }, 0);
-      averageScore = Math.round(totalPercentages / student.result.length);
+      averageScore = Math.round(totalPercentages / gradedResults.length);
     }
 
     // Get total lessons count for this student's class
@@ -266,6 +269,7 @@ export async function getStudentData(studentId: string): Promise<StudentData> {
       class: student.class,
       Parent: student.Parent,
       attendancePercentage,
+      attendanceRecordCount: totalAttendanceRecords,
       totalLessons,
       averageScore,
       totalResults: student.result.length,
@@ -368,6 +372,7 @@ export async function getTeacherData(teacherId: string): Promise<TeacherData> {
       classes,
       totalLessons: teacher.lessons.length,
       attendancePercentage,
+      attendanceRecordCount: totalAttendanceRecords,
     };
   } catch (error) {
     console.error("Error fetching teacher data:", error);
@@ -475,106 +480,91 @@ export async function getTeacherLessons(teacherId: string) {
  * Includes authorization check
  */
 export async function getStudentPerformance(studentId: string) {
-  try {
-    // Check access permissions first
-    const hasAccess = await checkStudentAccess(studentId);
-    if (!hasAccess) {
-      return {
-        results: [],
-        performanceData: [],
-        overallAverage: 0,
-      };
+  const hasAccess = await checkStudentAccess(studentId);
+  if (!hasAccess) {
+    notFound();
+  }
+
+  const results = await prisma.result.findMany({
+    where: {
+      studentId,
+      maxScore: { gt: 0 },
+    },
+    include: {
+      exam: {
+        include: {
+          lesson: {
+            include: {
+              subject: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
+      assignment: {
+        include: {
+          lesson: {
+            include: {
+              subject: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    orderBy: {
+      id: "desc",
+    },
+    take: 10,
+  });
+
+  const subjectPerformance: Record<
+    string,
+    { scores: number[]; total: number }
+  > = {};
+
+  results.forEach((result) => {
+    const percentage = (result.score / result.maxScore) * 100;
+    const subjectName =
+      result.exam?.lesson?.subject?.name ||
+      result.assignment?.lesson?.subject?.name ||
+      "Unknown";
+
+    if (!subjectPerformance[subjectName]) {
+      subjectPerformance[subjectName] = { scores: [], total: 0 };
     }
 
-    const results = await prisma.result.findMany({
-      where: {
-        studentId,
-      },
-      include: {
-        exam: {
-          include: {
-            lesson: {
-              include: {
-                subject: {
-                  select: {
-                    name: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-        assignment: {
-          include: {
-            lesson: {
-              include: {
-                subject: {
-                  select: {
-                    name: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      orderBy: {
-        id: "desc",
-      },
-      take: 10, // Get latest 10 results
-    });
+    subjectPerformance[subjectName].scores.push(percentage);
+    subjectPerformance[subjectName].total++;
+  });
 
-    // Calculate performance metrics
-    const subjectPerformance: Record<
-      string,
-      { scores: number[]; total: number }
-    > = {};
+  const performanceData = Object.entries(subjectPerformance).map(
+    ([subject, data]) => ({
+      subject,
+      average: Math.round(
+        data.scores.reduce((sum, score) => sum + score, 0) / data.total
+      ),
+      count: data.total,
+    })
+  );
 
-    results.forEach((result) => {
-      const percentage = (result.score / result.maxScore) * 100;
-      const subjectName =
-        result.exam?.lesson?.subject?.name ||
-        result.assignment?.lesson?.subject?.name ||
-        "Unknown";
-
-      if (!subjectPerformance[subjectName]) {
-        subjectPerformance[subjectName] = { scores: [], total: 0 };
-      }
-
-      subjectPerformance[subjectName].scores.push(percentage);
-      subjectPerformance[subjectName].total++;
-    });
-
-    // Calculate average per subject
-    const performanceData = Object.entries(subjectPerformance).map(
-      ([subject, data]) => ({
-        subject,
-        average: Math.round(
-          data.scores.reduce((sum, score) => sum + score, 0) / data.total
-        ),
-        count: data.total,
-      })
-    );
-
-    return {
-      results,
-      performanceData,
-      overallAverage:
-        results.length > 0
-          ? Math.round(
-              results.reduce(
-                (sum, result) => sum + (result.score / result.maxScore) * 100,
-                0
-              ) / results.length
-            )
-          : 0,
-    };
-  } catch (error) {
-    console.error("Error fetching student performance:", error);
-    return {
-      results: [],
-      performanceData: [],
-      overallAverage: 0,
-    };
-  }
+  return {
+    results,
+    performanceData,
+    overallAverage:
+      results.length > 0
+        ? Math.round(
+            results.reduce(
+              (sum, result) => sum + (result.score / result.maxScore) * 100,
+              0
+            ) / results.length
+          )
+        : null,
+  };
 }

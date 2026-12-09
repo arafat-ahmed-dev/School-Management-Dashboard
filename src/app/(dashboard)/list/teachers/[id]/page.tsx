@@ -197,11 +197,9 @@ const SingleTeacherPage = async ({ params }: { params: { id: string } }) => {
           {showPerformance && (
             <IndividualPerformance
               type="teacher"
-              data={{
-                averageScore: 0, // Teachers don't have scores like students
-                attendancePercentage: teacherData.attendancePercentage || 100,
-              }}
-              teacherId={teacherId}
+              attendancePercentage={teacherData.attendancePercentage}
+              attendanceRecordCount={teacherData.attendanceRecordCount}
+              totalLessons={teacherData.totalLessons}
             />
           )}
           <Announcements />
