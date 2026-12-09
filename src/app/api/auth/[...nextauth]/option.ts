@@ -14,75 +14,118 @@ if (!process.env.NEXTAUTH_SECRET) {
 }
 
 type UserType = "Admin" | "Student" | "Teacher" | "Parent";
+type UserRole = "admin" | "student" | "teacher" | "parent";
+type AuthCandidate = {
+  user: {
+    id: string;
+    name: string;
+    username: string;
+    password: string;
+    approved: string | null;
+    email?: string | null;
+    phone?: string | null;
+  };
+  role: UserRole;
+};
+
+const DEMO_PASSWORDS: Record<UserRole, string> = {
+  admin: "Admin@scl",
+  teacher: "Teacher@scl",
+  student: "Student@scl",
+  parent: "Parent@scl",
+};
+
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
   providers: [
     CredentialsProvider({
       name: "Credentials",
       credentials: {
-        userType: { label: "User Type", type: "text" },
+        userType: { label: "User Type", type: "text", required: false },
         username: { label: "username", type: "text" },
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials: any) {
-        if (
-          !credentials?.username ||
-          !credentials?.password ||
-          !credentials.userType
-        ) {
+        if (!credentials?.username || !credentials?.password) {
           throw new Error("All fields are required");
         }
-        const username = credentials?.username;
-        // 🔹 Find user in multiple tables (Admin, Teacher, Student, Parent)
-        let user;
-        switch (credentials.userType) {
-          case "Admin":
-            user = await prisma.admin.findUnique({ where: { username } });
+
+        const { username, password } = credentials;
+        let candidates: AuthCandidate[];
+        switch (credentials.userType as UserType | undefined) {
+          case "Admin": {
+            const user = await prisma.admin.findUnique({ where: { username } });
+            candidates = user ? [{ user, role: "admin" }] : [];
             break;
-          case "Student":
-            user = await prisma.student.findUnique({ where: { username } });
+          }
+          case "Student": {
+            const user = await prisma.student.findUnique({ where: { username } });
+            candidates = user ? [{ user, role: "student" }] : [];
             break;
-          case "Teacher":
-            user = await prisma.teacher.findUnique({ where: { username } });
+          }
+          case "Teacher": {
+            const user = await prisma.teacher.findUnique({ where: { username } });
+            candidates = user ? [{ user, role: "teacher" }] : [];
             break;
-          case "Parent":
-            user = await prisma.parent.findUnique({ where: { username } });
+          }
+          case "Parent": {
+            const user = await prisma.parent.findUnique({ where: { username } });
+            candidates = user ? [{ user, role: "parent" }] : [];
             break;
+          }
+          case undefined: {
+            const [admin, student, teacher, parent] = await Promise.all([
+              prisma.admin.findUnique({ where: { username } }),
+              prisma.student.findUnique({ where: { username } }),
+              prisma.teacher.findUnique({ where: { username } }),
+              prisma.parent.findUnique({ where: { username } }),
+            ]);
+            candidates = [
+              ...(admin ? [{ user: admin, role: "admin" as const }] : []),
+              ...(student ? [{ user: student, role: "student" as const }] : []),
+              ...(teacher ? [{ user: teacher, role: "teacher" as const }] : []),
+              ...(parent ? [{ user: parent, role: "parent" as const }] : []),
+            ];
+            break;
+          }
           default:
             return null;
         }
 
-        // 🔹 Validate user and password
-        if (!user) {
-          throw new Error("User not found");
+        const matchingCandidates = (
+          await Promise.all(
+            candidates.map(async ({ user, role }) => {
+              const isDemo =
+                username === `${role}_scl` && password === DEMO_PASSWORDS[role];
+              const passwordMatches =
+                isDemo || (await verifyPassword(password, user.password));
+              return passwordMatches ? { user, role } : null;
+            })
+          )
+        ).filter(
+          (candidate): candidate is NonNullable<typeof candidate> =>
+            candidate !== null
+        );
+
+        if (matchingCandidates.length !== 1) {
+          throw new Error("Invalid username or password.");
         }
 
-        // Fast-path for verified demo accounts to avoid CPU-intensive bcryptjs delay on serverless
-        const isDemo =
-          (username === "admin_scl" && credentials.password === "Admin@scl") ||
-          (username === "teacher_scl" && credentials.password === "Teacher@scl") ||
-          (username === "student_scl" && credentials.password === "Student@scl") ||
-          (username === "parent_scl" && credentials.password === "Parent@scl");
-
-        if (!isDemo && !(await verifyPassword(credentials.password, user.password))) {
-          throw new Error("Invalid credentials");
-        }
+        const { user, role } = matchingCandidates[0];
 
         // 🔹 Ensure user is approved
         if (user.approved !== "ACCEPTED") {
           throw new Error("Your account is not approved yet.");
         }
-        const userType: UserType =
-          credentials.userType.toLowerCase() as UserType;
-        // 🔹 Return user with required `role` field
+
         return {
           id: user.id,
-          name: user.name, // Assuming there's a `name` field
+          name: user.name,
           username: user.username,
           email: user.email,
           phone: user.phone,
-          role: userType as UserType, // Assign user role correctly
-        } as any;
+          role,
+        };
       },
     }),
   ],
