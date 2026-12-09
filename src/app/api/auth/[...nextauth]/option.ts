@@ -9,8 +9,9 @@ if (!process.env.NEXTAUTH_URL) {
     : "https://schoolmanagement.arafatahmed.dev";
 }
 
-if (!process.env.NEXTAUTH_SECRET) {
-  process.env.NEXTAUTH_SECRET = "arafatahmed";
+const authSecret = process.env.NEXTAUTH_SECRET;
+if (!authSecret) {
+  throw new Error("NEXTAUTH_SECRET must be configured.");
 }
 
 type UserType = "Admin" | "Student" | "Teacher" | "Parent";
@@ -28,12 +29,14 @@ type AuthCandidate = {
   role: UserRole;
 };
 
-const DEMO_PASSWORDS: Record<UserRole, string> = {
-  admin: "Admin@scl",
-  teacher: "Teacher@scl",
-  student: "Student@scl",
-  parent: "Parent@scl",
+const DEMO_ACCOUNTS: Record<UserRole, { username: string; password: string }> = {
+  admin: { username: "admin_scl", password: "Admin@scl" },
+  teacher: { username: "teacher_scl", password: "Teacher@scl" },
+  student: { username: "student_scl", password: "Student@scl" },
+  parent: { username: "parent_scl", password: "Parent@scl" },
 };
+const DEMO_LOGIN_ENABLED =
+  process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
 
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
@@ -51,6 +54,13 @@ export const authOptions: NextAuthOptions = {
         }
 
         const { username, password } = credentials;
+        const demoRole = (Object.keys(DEMO_ACCOUNTS) as UserRole[]).find(
+          (role) => DEMO_ACCOUNTS[role].username === username
+        );
+        if (demoRole && !DEMO_LOGIN_ENABLED) {
+          return null;
+        }
+
         let candidates: AuthCandidate[];
         switch (credentials.userType as UserType | undefined) {
           case "Admin": {
@@ -96,7 +106,9 @@ export const authOptions: NextAuthOptions = {
           await Promise.all(
             candidates.map(async ({ user, role }) => {
               const isDemo =
-                username === `${role}_scl` && password === DEMO_PASSWORDS[role];
+                DEMO_LOGIN_ENABLED &&
+                demoRole === role &&
+                password === DEMO_ACCOUNTS[role].password;
               const passwordMatches =
                 isDemo || (await verifyPassword(password, user.password));
               return passwordMatches ? { user, role } : null;
@@ -148,5 +160,5 @@ export const authOptions: NextAuthOptions = {
   pages: {
     signIn: "/",
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: authSecret,
 };

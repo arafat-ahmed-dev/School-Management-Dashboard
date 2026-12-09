@@ -64,11 +64,16 @@ const matchers = [
   },
 ];
 
+const authSecret = process.env.NEXTAUTH_SECRET;
+if (!authSecret) {
+  throw new Error("NEXTAUTH_SECRET must be configured.");
+}
+
 export async function middleware(req: NextRequest) {
   const isSecure = req.cookies.has("__Secure-next-auth.session-token");
   const token = await getToken({
     req,
-    secret: process.env.NEXTAUTH_SECRET || "arafatahmed",
+    secret: authSecret,
     secureCookie: isSecure,
   });
   const requestedPath = req.nextUrl.pathname;
