@@ -591,13 +591,19 @@ export async function updateLesson(
     updateData.updatedAt = new Date();
 
     const lesson = await prisma.lesson.update({
-      where: { id },
+      where: auth.role === "teacher" ? { id, teacherId: auth.userId } : { id },
       data: updateData,
     });
     revalidatePath("/schedule");
     return { lesson, error: null };
   } catch (error) {
     console.error("Failed to update lesson:", error);
+    if (getDatabaseErrorCode(error) === "P2025") {
+      return {
+        lesson: null,
+        error: "Lesson ownership changed or the lesson no longer exists. Refresh and retry.",
+      };
+    }
     return {
       lesson: null,
       error: "Failed to update lesson. Please try again.",
@@ -1641,32 +1647,34 @@ export async function getAllResults() {
   try {
     let where: Prisma.ResultWhereInput | undefined;
     if (auth.role !== "admin") {
-      const [studentIds, lessonIds] = await Promise.all([
-        getAccessibleStudentIds(auth),
-        getAccessibleLessonIds(auth),
-      ]);
-      const [exams, assignments] = await Promise.all([
-        prisma.exam.findMany({
-          where: { lessonId: { in: lessonIds ?? [] } },
-          select: { id: true },
-        }),
-        prisma.assignment.findMany({
-          where: { lessonId: { in: lessonIds ?? [] } },
-          select: { id: true },
-        }),
-      ]);
-      where = {
-        OR: [
-          {
-            studentId: { in: studentIds ?? [] },
-            examId: { in: exams.map(({ id }) => id) },
-          },
-          {
-            studentId: { in: studentIds ?? [] },
-            assignmentId: { in: assignments.map(({ id }) => id) },
-          },
-        ],
-      };
+      const studentIds = await getAccessibleStudentIds(auth);
+      if (auth.role === "teacher") {
+        const lessonIds = await getAccessibleLessonIds(auth);
+        const [exams, assignments] = await Promise.all([
+          prisma.exam.findMany({
+            where: { lessonId: { in: lessonIds ?? [] } },
+            select: { id: true },
+          }),
+          prisma.assignment.findMany({
+            where: { lessonId: { in: lessonIds ?? [] } },
+            select: { id: true },
+          }),
+        ]);
+        where = {
+          OR: [
+            {
+              studentId: { in: studentIds ?? [] },
+              examId: { in: exams.map(({ id }) => id) },
+            },
+            {
+              studentId: { in: studentIds ?? [] },
+              assignmentId: { in: assignments.map(({ id }) => id) },
+            },
+          ],
+        };
+      } else {
+        where = { studentId: { in: studentIds ?? [] } };
+      }
     }
 
     const results = await prisma.result.findMany({
@@ -1972,7 +1980,15 @@ export async function updateResult(
       updateData.examId = input.examId;
       targetLesson = exam.lesson;
     }
-    if (targetLesson && targetStudentClassId !== targetLesson.classId) {
+    const associationsUnchanged =
+      (input.studentId === undefined ||
+        input.studentId === existingResult.studentId) &&
+      (input.examId === undefined || input.examId === existingResult.examId);
+    if (
+      targetLesson &&
+      targetStudentClassId !== targetLesson.classId &&
+      !associationsUnchanged
+    ) {
       return {
         result: null,
         error: "The student must belong to the exam's class.",
@@ -2684,23 +2700,15 @@ export async function getNotificationCounts() {
 
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  const classIds = await getAccessibleClassIds(auth);
 
   const [announcements, messages] = await Promise.all([
     prisma.announcement.count({
       where: {
         date: { gte: sevenDaysAgo },
-        ...(auth.role === "admin"
+        ...(classIds === null
           ? {}
-          : {
-              OR: [
-                { classId: null },
-                {
-                  classId: {
-                    in: (await getAccessibleClassIds(auth)) ?? [],
-                  },
-                },
-              ],
-            }),
+          : { OR: [{ classId: null }, { classId: { in: classIds } }] }),
       },
     }),
     prisma.message.count({
@@ -2833,6 +2841,15 @@ export async function updateExam(id: string, input: CreateExamInput) {
     }
     if (!isLessonOwner(auth, targetLesson.teacherId)) {
       return { exam: null, error: "You can only move exams to your own lessons." };
+    }
+    if (input.lessonId !== existingExam.lessonId) {
+      const resultCount = await prisma.result.count({ where: { examId: id } });
+      if (resultCount > 0) {
+        return {
+          exam: null,
+          error: "An exam with recorded results cannot be moved to another lesson.",
+        };
+      }
     }
 
     const exam = await prisma.exam.update({
@@ -3566,7 +3583,13 @@ export async function updateAttendance(
         select: { classId: true },
       });
     }
-    if (!targetStudent?.classId || targetStudent.classId !== targetLesson.classId) {
+    const attendanceAssociationChanged =
+      Boolean(input.studentId && input.studentId !== existingAttendance.studentId) ||
+      Boolean(input.lessonId && input.lessonId !== existingAttendance.lessonId);
+    if (
+      attendanceAssociationChanged &&
+      (!targetStudent?.classId || targetStudent.classId !== targetLesson.classId)
+    ) {
       return {
         attendance: null,
         error: "The student must belong to the lesson's class.",
@@ -3799,19 +3822,47 @@ export async function changeUserPassword(data: {
     }
 
     const password = await hashPassword(parsed.data.newPassword);
+    let updated = false;
     switch (auth.role) {
-      case "admin":
-        await prisma.admin.update({ where: { id: auth.userId }, data: { password } });
+      case "admin": {
+        const result = await prisma.admin.updateMany({
+          where: { id: auth.userId, password: storedPassword },
+          data: { password },
+        });
+        updated = result.count === 1;
         break;
-      case "teacher":
-        await prisma.teacher.update({ where: { id: auth.userId }, data: { password } });
+      }
+      case "teacher": {
+        const result = await prisma.teacher.updateMany({
+          where: { id: auth.userId, password: storedPassword },
+          data: { password },
+        });
+        updated = result.count === 1;
         break;
-      case "student":
-        await prisma.student.update({ where: { id: auth.userId }, data: { password } });
+      }
+      case "student": {
+        const result = await prisma.student.updateMany({
+          where: { id: auth.userId, password: storedPassword },
+          data: { password },
+        });
+        updated = result.count === 1;
         break;
-      case "parent":
-        await prisma.parent.update({ where: { id: auth.userId }, data: { password } });
+      }
+      case "parent": {
+        const result = await prisma.parent.updateMany({
+          where: { id: auth.userId, password: storedPassword },
+          data: { password },
+        });
+        updated = result.count === 1;
         break;
+      }
+    }
+
+    if (!updated) {
+      return {
+        success: false,
+        error: "Your password changed during this request. Enter your current password again.",
+      };
     }
 
     revalidatePath("/list/settings");
