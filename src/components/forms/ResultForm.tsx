@@ -72,7 +72,7 @@ const ResultForm = ({ type, data, onSuccess }: {
     useEffect(() => {
         (async () => {
             const [studentsData, examsResult] = await Promise.all([
-                getAllStudents({ class: true }),
+                getAllStudents(),
                 getAllExams()
             ]);
 
