@@ -8,6 +8,9 @@ import Link from "next/link";
 import prisma from "../../../../../prisma";
 import Pagination from "@/components/Pagination";
 import { ITEM_PER_PAGE } from "@/lib/setting";
+import { formatBloodType } from "@/lib/blood-types";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type TeacherList = Teacher & { subjects: Subject[] } & { classes: Class[] };
 
@@ -100,7 +103,7 @@ const TeacherListPage = async ({
       <td className="hidden p-2 xl:table-cell">
         <span className={`rounded-full px-2 py-1 text-xs ${item.bloodType ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-800'
           }`}>
-          {item.bloodType || 'Unknown'}
+          {formatBloodType(item.bloodType)}
         </span>
       </td>
       <td>
@@ -125,6 +128,16 @@ const TeacherListPage = async ({
   const query: Prisma.TeacherWhereInput = {
     approved: "ACCEPTED", // Only show approved teachers
   };
+  const filterGroups = [
+    {
+      title: "Subject assignment",
+      key: "subjectAssignment",
+      options: [
+        { label: "Assigned", value: "assigned" },
+        { label: "Unassigned", value: "unassigned" },
+      ],
+    },
+  ];
 
   // Apply role-based filtering
   if (role === "student") {
@@ -172,11 +185,22 @@ const TeacherListPage = async ({
             },
           ];
           break;
+        case "subjectAssignment":
+          if (value === "assigned" || value === "unassigned") {
+            query.subjects =
+              value === "assigned" ? { some: {} } : { none: {} };
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.TeacherOrderByWithRelationInput = {
+    name: sortDirection,
+  };
 
   const [data, count] = await prisma.$transaction([
     prisma.teacher.findMany({
@@ -187,6 +211,7 @@ const TeacherListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
+      orderBy,
     }),
     prisma.teacher.count({ where: query }),
   ]);
@@ -205,12 +230,8 @@ const TeacherListPage = async ({
               {role === "student" || role === "parent" ? "My Teachers" : "All Teachers"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="teacher names" />
               {role === "admin" && <FormModel table="teacher" type="create" />}
             </div>
           </div>

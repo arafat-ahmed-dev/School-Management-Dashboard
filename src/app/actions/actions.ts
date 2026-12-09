@@ -2,11 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import prisma from "../../../prisma";
-import { numberToDay } from "@/lib/types";
 import { hashPassword, verifyPassword } from "@/lib/hash";
 import { writeFile } from "fs/promises";
 import { join } from "path";
 import { Prisma } from "@prisma/client";
+import {
+  assertEventScheduleAvailable,
+  assertLessonReferences,
+  assertLessonScheduleAvailable,
+  CalendarValidationError,
+  parseCalendarDay,
+  parseCalendarDateTime,
+  parseCalendarTime,
+  validateLessonDuration,
+  withCalendarWriteLock,
+} from "@/lib/calendar-validation";
 import { requireServerRole, type AuthResult, type UserRole } from "@/lib/access-control";
 import type {
   MessageCursor,
@@ -16,6 +26,10 @@ import type {
   MessageRole,
 } from "@/lib/messages";
 import { z } from "zod";
+import {
+  bloodTypeSchema,
+  type BloodType,
+} from "@/lib/blood-types";
 
 type AuthorizedUser = Extract<AuthResult, { authorized: true }>;
 
@@ -407,6 +421,10 @@ export async function createLesson(input: CreateLessonInput) {
       teacherId,
     } = input;
 
+    if (typeof name !== "string" || !name.trim()) {
+      throw new CalendarValidationError("Lesson name is required.");
+    }
+
     if (auth.role === "teacher") {
       if (teacherId !== auth.userId) {
         return { lesson: null, error: "You can only create lessons for yourself." };
@@ -427,29 +445,41 @@ export async function createLesson(input: CreateLessonInput) {
       }
     }
 
-    const startDate = new Date();
-    const [startHour, startMinute] = startTime.split(":").map(Number);
-    startDate.setHours(startHour, startMinute, 0, 0);
-    const endDate = new Date();
-    const [endHour, endMinute] = endTime.split(":").map(Number);
-    endDate.setHours(endHour, endMinute, 0, 0);
-    const day = numberToDay[dayOfWeek];
-    const lesson = await prisma.lesson.create({
-      data: {
-        name,
+    const day = parseCalendarDay(dayOfWeek);
+    const startDate = parseCalendarTime(startTime, "Start time");
+    const endDate = parseCalendarTime(endTime, "End time");
+    validateLessonDuration(startDate, endDate);
+    const lesson = await withCalendarWriteLock(async (transaction) => {
+      await assertLessonReferences(transaction, classId, subjectId, teacherId);
+      await assertLessonScheduleAvailable({
+        transaction,
         day,
         startTime: startDate,
         endTime: endDate,
-        subjectId,
         classId,
         teacherId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      });
+
+      return transaction.lesson.create({
+        data: {
+          name: name.trim(),
+          day,
+          startTime: startDate,
+          endTime: endDate,
+          subjectId,
+          classId,
+          teacherId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      });
     });
     revalidatePath("/schedule");
     return { lesson, error: null };
   } catch (error) {
+    if (error instanceof CalendarValidationError) {
+      return { lesson: null, error: error.message };
+    }
     console.error("Failed to create lesson:", error);
     return {
       lesson: null,
@@ -552,76 +582,116 @@ export async function updateLesson(
       teacherId,
     } = input;
 
-    const existingLesson = await prisma.lesson.findUnique({
-      where: { id },
-      select: { teacherId: true, subjectId: true, classId: true },
-    });
-    if (!existingLesson) {
-      return { lesson: null, error: "Lesson not found." };
-    }
-    if (!isLessonOwner(auth, existingLesson.teacherId)) {
-      return { lesson: null, error: "You can only manage your own lessons." };
-    }
-    if (auth.role === "teacher") {
-      if (teacherId && teacherId !== auth.userId) {
-        return {
-          lesson: null,
-          error: "You cannot reassign your lesson to another teacher.",
-        };
+    const result = await withCalendarWriteLock(async (transaction) => {
+      const existingLesson = await transaction.lesson.findUnique({
+        where: { id },
+        select: {
+          teacherId: true,
+          subjectId: true,
+          classId: true,
+          day: true,
+          startTime: true,
+          endTime: true,
+        },
+      });
+      if (!existingLesson) {
+        return { lesson: null, error: "Lesson not found." };
       }
-      const targetSubjectId = subjectId ?? existingLesson.subjectId;
-      const targetClassId = classId ?? existingLesson.classId;
-      if (subjectId || classId) {
-        const assignedSubject = targetSubjectId
-          ? await prisma.subject.findFirst({
-              where: {
-                id: targetSubjectId,
-                teachers: { some: { id: auth.userId } },
-                classes: { some: { id: targetClassId } },
-              },
-              select: { id: true },
-            })
-          : null;
-        if (!assignedSubject) {
+      if (!isLessonOwner(auth, existingLesson.teacherId)) {
+        return { lesson: null, error: "You can only manage your own lessons." };
+      }
+      if (auth.role === "teacher") {
+        if (teacherId && teacherId !== auth.userId) {
           return {
             lesson: null,
-            error: "You can only assign your lesson to your assigned subjects and classes.",
+            error: "You cannot reassign your lesson to another teacher.",
           };
         }
+        const targetSubjectId = subjectId ?? existingLesson.subjectId;
+        const targetClassId = classId ?? existingLesson.classId;
+        if (subjectId || classId) {
+          const assignedSubject = targetSubjectId
+            ? await transaction.subject.findFirst({
+                where: {
+                  id: targetSubjectId,
+                  teachers: { some: { id: auth.userId } },
+                  classes: { some: { id: targetClassId } },
+                },
+                select: { id: true },
+              })
+            : null;
+          if (!assignedSubject) {
+            return {
+              lesson: null,
+              error: "You can only assign your lesson to your assigned subjects and classes.",
+            };
+          }
+        }
       }
-    }
 
-    const updateData: any = {};
-    if (name) updateData.name = name;
-    if (dayOfWeek !== undefined) {
-      updateData.day = numberToDay[dayOfWeek];
-    }
-    if (startTime) {
-      const startDate = new Date();
-      const [startHour, startMinute] = startTime.split(":").map(Number);
-      startDate.setHours(startHour, startMinute, 0, 0);
-      updateData.startTime = startDate;
-    }
-    if (endTime) {
-      const endDate = new Date();
-      const [endHour, endMinute] = endTime.split(":").map(Number);
-      endDate.setHours(endHour, endMinute, 0, 0);
-      updateData.endTime = endDate;
-    }
-    if (subjectId) updateData.subjectId = subjectId;
-    if (classId) updateData.classId = classId;
-    if (teacherId) updateData.teacherId = teacherId;
+      const finalDay = dayOfWeek !== undefined
+        ? parseCalendarDay(dayOfWeek)
+        : existingLesson.day;
+      const finalStartTime = startTime !== undefined
+        ? parseCalendarTime(startTime, "Start time")
+        : existingLesson.startTime;
+      const finalEndTime = endTime !== undefined
+        ? parseCalendarTime(endTime, "End time")
+        : existingLesson.endTime;
+      const finalClassId = classId ?? existingLesson.classId;
+      const finalSubjectId = subjectId ?? existingLesson.subjectId;
+      const finalTeacherId = teacherId ?? existingLesson.teacherId;
 
-    // Always update the updatedAt field
-    updateData.updatedAt = new Date();
+      if (!finalSubjectId) {
+        throw new CalendarValidationError("Subject is required.");
+      }
 
-    const lesson = await prisma.lesson.update({
-      where: auth.role === "teacher" ? { id, teacherId: auth.userId } : { id },
-      data: updateData,
+      validateLessonDuration(finalStartTime, finalEndTime);
+      await assertLessonReferences(
+        transaction,
+        finalClassId,
+        finalSubjectId,
+        finalTeacherId
+      );
+      await assertLessonScheduleAvailable({
+        transaction,
+        day: finalDay,
+        startTime: finalStartTime,
+        endTime: finalEndTime,
+        classId: finalClassId,
+        teacherId: finalTeacherId,
+        excludeLessonId: id,
+      });
+
+      const updateData: Prisma.LessonUncheckedUpdateInput = {
+        day: finalDay,
+        startTime: finalStartTime,
+        endTime: finalEndTime,
+        classId: finalClassId,
+        subjectId: finalSubjectId,
+        teacherId: finalTeacherId,
+        updatedAt: new Date(),
+      };
+      if (name !== undefined) {
+        if (typeof name !== "string" || !name.trim()) {
+          throw new CalendarValidationError("Lesson name is required.");
+        }
+        updateData.name = name.trim();
+      }
+
+      const lesson = await transaction.lesson.update({
+        where: auth.role === "teacher" ? { id, teacherId: auth.userId } : { id },
+        data: updateData,
+      });
+      return { lesson, error: null };
     });
-    revalidatePath("/schedule");
-    return { lesson, error: null };
+
+    if (result.lesson) revalidatePath("/schedule");
+    return result;
   } catch (error) {
+    if (error instanceof CalendarValidationError) {
+      return { lesson: null, error: error.message };
+    }
     console.error("Failed to update lesson:", error);
     if (getDatabaseErrorCode(error) === "P2025") {
       return {
@@ -645,7 +715,7 @@ export type TeacherFormData = {
   lastName: string;
   phone?: string;
   address?: string;
-  bloodType?: string;
+  bloodType: BloodType;
   birthday: string; // ISO date string
   sex: "male" | "female";
   img?: string; // Only string paths for images
@@ -710,6 +780,10 @@ export async function createTeacher(formData: TeacherFormData) {
     const auth = await requireServerRole(["admin"]);
     if (!auth.authorized) return { success: false, error: auth.error };
 
+  if (!bloodTypeSchema.safeParse(formData.bloodType).success) {
+    return { success: false, error: "Select a valid blood type." };
+  }
+
   try {
     const hashedPassword = await hashPassword(formData.password!);
     const fullName = `${formData.firstName} ${formData.lastName}`;
@@ -763,6 +837,10 @@ export async function createTeacher(formData: TeacherFormData) {
 export async function updateTeacher(id: string, formData: TeacherFormData) {
     const auth = await requireServerRole(["admin"]);
     if (!auth.authorized) return { success: false, error: auth.error };
+
+  if (!bloodTypeSchema.safeParse(formData.bloodType).success) {
+    return { success: false, error: "Select a valid blood type." };
+  }
 
   try {
     const updateData: any = {
@@ -1118,7 +1196,7 @@ export type StudentFormData = {
   lastName: string;
   phone: string;
   address: string;
-  bloodType: string;
+  bloodType: BloodType;
   birthday: string;
   sex: "male" | "female";
   img?: string;
@@ -1202,6 +1280,10 @@ export async function createStudent(formData: StudentFormData) {
   const auth = await requireServerRole(["admin"]);
   if (!auth.authorized) return { success: false, error: auth.error };
 
+  if (!bloodTypeSchema.safeParse(formData.bloodType).success) {
+    return { success: false, error: "Select a valid blood type." };
+  }
+
   if (!formData.password || formData.password.length < 8) {
     return { success: false, error: "Password must be at least 8 characters." };
   }
@@ -1249,6 +1331,10 @@ export async function createStudent(formData: StudentFormData) {
 export async function updateStudent(id: string, formData: StudentFormData) {
   const auth = await requireServerRole(["admin"]);
   if (!auth.authorized) return { success: false, error: auth.error };
+
+  if (!bloodTypeSchema.safeParse(formData.bloodType).success) {
+    return { success: false, error: "Select a valid blood type." };
+  }
 
   const birthDate = new Date(formData.birthday);
   if (Number.isNaN(birthDate.getTime())) {
@@ -2196,7 +2282,7 @@ type CreateEventInput = {
   description: string;
   startTime: string;
   endTime: string;
-  classId?: string;
+  classId?: string | null;
 };
 
 export async function getAllEvents() {
@@ -2234,54 +2320,59 @@ export async function createEvent(input: CreateEventInput) {
     if (!auth.authorized) return { event: null, error: auth.error };
 
   try {
-    // Validate dates
-    const startTime = new Date(input.startTime);
-    const endTime = new Date(input.endTime);
-
-    if (isNaN(startTime.getTime()) || isNaN(endTime.getTime())) {
-      return {
-        event: null,
-        error: "Invalid date format provided.",
-      };
+    const title = typeof input.title === "string" ? input.title.trim() : "";
+    const description =
+      typeof input.description === "string" ? input.description.trim() : "";
+    if (!title) throw new CalendarValidationError("Event title is required.");
+    if (!description) throw new CalendarValidationError("Event description is required.");
+    if (
+      input.classId !== undefined &&
+      input.classId !== null &&
+      (typeof input.classId !== "string" || !input.classId.trim())
+    ) {
+      throw new CalendarValidationError("Select a valid class.");
     }
 
+    const startTime = parseCalendarDateTime(input.startTime, "Start time");
+    const endTime = parseCalendarDateTime(input.endTime, "End time");
     if (startTime >= endTime) {
-      return {
-        event: null,
-        error: "Start time must be before end time.",
-      };
+      throw new CalendarValidationError("Start time must be before end time.");
     }
 
-    // Validate class if provided
-    if (input.classId) {
-      const classExists = await prisma.class.findUnique({
-        where: { id: input.classId },
-      });
-
-      if (!classExists) {
-        return {
-          event: null,
-          error: "Selected class not found.",
-        };
+    const event = await withCalendarWriteLock(async (transaction) => {
+      if (input.classId) {
+        const classExists = await transaction.class.findUnique({
+          where: { id: input.classId },
+        });
+        if (!classExists) {
+          throw new CalendarValidationError("Selected class not found.");
+        }
       }
-    }
 
-    const event = await prisma.event.create({
-      data: {
-        title: input.title,
-        description: input.description,
+      await assertEventScheduleAvailable({
+        transaction,
+        classId: input.classId ?? null,
         startTime,
         endTime,
-        ...(input.classId && { classId: input.classId }),
-      },
-      include: {
-        class: {
-          select: {
-            id: true,
-            name: true,
+      });
+
+      return transaction.event.create({
+        data: {
+          title,
+          description,
+          startTime,
+          endTime,
+          ...(input.classId && { classId: input.classId }),
+        },
+        include: {
+          class: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-      },
+      });
     });
 
     revalidatePath("/list/events");
@@ -2290,6 +2381,9 @@ export async function createEvent(input: CreateEventInput) {
       error: null,
     };
   } catch (error) {
+    if (error instanceof CalendarValidationError) {
+      return { event: null, error: error.message };
+    }
     console.error("Failed to create event:", error);
     return {
       event: null,
@@ -2314,97 +2408,101 @@ export async function updateEvent(
       };
     }
 
-    // First check if the event exists
-    const existingEvent = await prisma.event.findUnique({
-      where: { id },
-    });
-
-    if (!existingEvent) {
-      return {
-        event: null,
-        error: "Event not found.",
-      };
-    }
-
-    const updateData: any = {};
-
-    // Validate and update dates if provided
-    if (input.startTime) {
-      const startTime = new Date(input.startTime);
-      if (isNaN(startTime.getTime())) {
-        return {
-          event: null,
-          error: "Invalid start time format.",
-        };
+    const result = await withCalendarWriteLock(async (transaction) => {
+      const existingEvent = await transaction.event.findUnique({
+        where: { id },
+      });
+      if (!existingEvent) {
+        return { event: null, error: "Event not found." };
       }
-      updateData.startTime = startTime;
-    }
 
-    if (input.endTime) {
-      const endTime = new Date(input.endTime);
-      if (isNaN(endTime.getTime())) {
-        return {
-          event: null,
-          error: "Invalid end time format.",
-        };
+      const updateData: Prisma.EventUncheckedUpdateInput = {};
+      const finalStartTime = input.startTime !== undefined
+        ? parseCalendarDateTime(input.startTime, "Start time")
+        : existingEvent.startTime;
+      const finalEndTime = input.endTime !== undefined
+        ? parseCalendarDateTime(input.endTime, "End time")
+        : existingEvent.endTime;
+
+      if (finalStartTime >= finalEndTime) {
+        throw new CalendarValidationError("Start time must be before end time.");
       }
-      updateData.endTime = endTime;
-    }
 
-    // Validate that start time is before end time
-    const finalStartTime = input.startTime
-      ? new Date(input.startTime)
-      : existingEvent.startTime;
-    const finalEndTime = input.endTime
-      ? new Date(input.endTime)
-      : existingEvent.endTime;
+      if (input.startTime !== undefined) updateData.startTime = finalStartTime;
+      if (input.endTime !== undefined) updateData.endTime = finalEndTime;
 
-    if (finalStartTime >= finalEndTime) {
-      return {
-        event: null,
-        error: "Start time must be before end time.",
-      };
-    }
+      if (input.title !== undefined) {
+        if (typeof input.title !== "string") {
+          throw new CalendarValidationError("Event title is required.");
+        }
+        const title = input.title.trim();
+        if (!title) {
+          throw new CalendarValidationError("Event title is required.");
+        }
+        updateData.title = title;
+      }
+      if (input.description !== undefined) {
+        if (typeof input.description !== "string") {
+          throw new CalendarValidationError("Event description is required.");
+        }
+        const description = input.description.trim();
+        if (!description) {
+          throw new CalendarValidationError("Event description is required.");
+        }
+        updateData.description = description;
+      }
 
-    // Update other fields
-    if (input.title) updateData.title = input.title;
-    if (input.description !== undefined)
-      updateData.description = input.description;
+      const finalClassId = input.classId !== undefined
+        ? input.classId
+        : existingEvent.classId;
 
-    // Validate class if provided
-    if (input.classId) {
-      const classExists = await prisma.class.findUnique({
-        where: { id: input.classId },
+      if (
+        finalClassId !== null &&
+        (typeof finalClassId !== "string" || !finalClassId.trim())
+      ) {
+        throw new CalendarValidationError("Select a valid class.");
+      }
+
+      if (finalClassId) {
+        const classExists = await transaction.class.findUnique({
+          where: { id: finalClassId },
+        });
+        if (!classExists) {
+          throw new CalendarValidationError("Selected class not found.");
+        }
+      }
+
+      if (input.classId !== undefined) updateData.classId = input.classId;
+
+      await assertEventScheduleAvailable({
+        transaction,
+        eventId: id,
+        classId: finalClassId,
+        startTime: finalStartTime,
+        endTime: finalEndTime,
       });
 
-      if (!classExists) {
-        return {
-          event: null,
-          error: "Selected class not found.",
-        };
-      }
-      updateData.classId = input.classId;
-    }
-
-    const event = await prisma.event.update({
-      where: { id },
-      data: updateData,
-      include: {
-        class: {
-          select: {
-            id: true,
-            name: true,
+      const event = await transaction.event.update({
+        where: { id },
+        data: updateData,
+        include: {
+          class: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-      },
+      });
+      return { event, error: null };
     });
 
-    revalidatePath("/list/events");
-    return {
-      event,
-      error: null,
-    };
+    if (result.event) revalidatePath("/list/events");
+    return result;
   } catch (error: any) {
+    if (error instanceof CalendarValidationError) {
+      return { event: null, error: error.message };
+    }
     if (error.code === "P2025") {
       return {
         event: null,

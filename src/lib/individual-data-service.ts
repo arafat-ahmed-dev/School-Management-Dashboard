@@ -2,6 +2,7 @@ import prisma from "../../prisma";
 import { notFound } from "next/navigation";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/option";
+import type { BloodType } from "@/lib/blood-types";
 
 /**
  * Service for fetching individual student and teacher data
@@ -15,7 +16,7 @@ export interface StudentData {
   email: string;
   phone: string | null;
   img: string | null;
-  bloodType: string | null;
+  bloodType: BloodType | null;
   birthDate: Date | null;
   address: string | null;
   sex: string | null;
@@ -43,7 +44,7 @@ export interface TeacherData {
   email: string;
   phone: string | null;
   img: string | null;
-  bloodType: string | null;
+  bloodType: BloodType | null;
   birthday: Date | null;
   address: string | null;
   sex: string | null;

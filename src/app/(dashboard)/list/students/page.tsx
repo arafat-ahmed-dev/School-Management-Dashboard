@@ -8,6 +8,9 @@ import Image from "next/image";
 import Link from "next/link";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
+import { formatBloodType } from "@/lib/blood-types";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type StudentList = Pick<
   Student,
@@ -137,7 +140,7 @@ const StudentListPage = async ({
       <td className="hidden p-2 lg:table-cell">
         <span className={`rounded-full px-2 py-1 text-xs ${item.bloodType ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-800'
           }`}>
-          {item.bloodType || 'Unknown'}
+          {formatBloodType(item.bloodType)}
         </span>
       </td>
       <td className="hidden p-2 xl:table-cell">
@@ -168,6 +171,16 @@ const StudentListPage = async ({
   const query: Prisma.StudentWhereInput = {
     approved: "ACCEPTED", // Only show approved students
   };
+  const filterGroups = [
+    {
+      title: "Sex",
+      key: "sex",
+      options: [
+        { label: "Male", value: "MALE" },
+        { label: "Female", value: "FEMALE" },
+      ],
+    },
+  ];
 
   for (const [key, value] of Object.entries(queryParams)) {
     if (value !== undefined) {
@@ -187,11 +200,21 @@ const StudentListPage = async ({
             { email: { contains: value, mode: "insensitive" } },
           ];
           break;
+        case "sex":
+          if (value === "MALE" || value === "FEMALE") {
+            query.sex = value;
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.StudentOrderByWithRelationInput = {
+    name: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.student.findMany({
@@ -220,9 +243,7 @@ const StudentListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        name: "asc",
-      },
+      orderBy,
     }),
     prisma.student.count({ where: query }),
   ]);
@@ -239,12 +260,8 @@ const StudentListPage = async ({
               All Students
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="student names" />
               {role === "admin" && <FormModel table="student" type="create" />}
             </div>
           </div>

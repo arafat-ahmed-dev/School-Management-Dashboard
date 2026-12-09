@@ -4,9 +4,10 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
 import { Event, Prisma } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type EventList = Event & { class: { name: string } };
 
@@ -108,6 +109,16 @@ const EventListPage = async ({
   const { page, ...queryParams } = searchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.EventWhereInput = {};
+  const filterGroups = [
+    {
+      title: "Date",
+      key: "timeStatus",
+      options: [
+        { label: "Upcoming", value: "upcoming" },
+        { label: "Past", value: "past" },
+      ],
+    },
+  ];
 
 
   if (role === "student") {
@@ -158,11 +169,23 @@ const EventListPage = async ({
         case "classId":
           query.classId = value;
           break;
+        case "timeStatus":
+          if (value === "upcoming") {
+            query.startTime = { gte: new Date() };
+          } else if (value === "past") {
+            query.startTime = { lt: new Date() };
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.EventOrderByWithRelationInput = {
+    startTime: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.event.findMany({
@@ -172,9 +195,7 @@ const EventListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        startTime: "asc",
-      },
+      orderBy,
     }),
     prisma.event.count({ where: query }),
   ]);
@@ -193,12 +214,8 @@ const EventListPage = async ({
               {role === "student" || role === "parent" ? "My Events" : "All Events"}
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="event start times" />
               {(role === "admin" || role === "teacher") && (
                 <FormModel table="event" type="create" />
               )}

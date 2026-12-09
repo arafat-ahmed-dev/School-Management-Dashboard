@@ -4,9 +4,10 @@ import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import Image from "next/image";
 import prisma from "../../../../../prisma";
-import { Prisma, Parent, Student } from "@prisma/client";
+import { Prisma, Parent, ParentType, Student } from "@prisma/client";
+import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 
 type ParentList = Pick<
   Parent,
@@ -104,6 +105,18 @@ const ParentListPage = async ({
   const query: Prisma.ParentWhereInput = {
     approved: "ACCEPTED", // Only show approved parents
   };
+  const filterGroups = [
+    {
+      title: "Parent type",
+      key: "type",
+      options: [
+        { label: "Father", value: ParentType.FATHER },
+        { label: "Mother", value: ParentType.MOTHER },
+        { label: "Other", value: ParentType.OTHER },
+        { label: "Not specified", value: "none" },
+      ],
+    },
+  ];
 
   for (const [key, value] of Object.entries(queryParams)) {
     if (value !== undefined) {
@@ -114,11 +127,23 @@ const ParentListPage = async ({
             { email: { contains: value, mode: "insensitive" } },
           ];
           break;
+        case "type":
+          if (value === "none") {
+            query.type = null;
+          } else if (Object.values(ParentType).includes(value as ParentType)) {
+            query.type = value as ParentType;
+          }
+          break;
         default:
           break;
       }
     }
   }
+
+  const sortDirection = queryParams.sortOrder === "desc" ? "desc" : "asc";
+  const orderBy: Prisma.ParentOrderByWithRelationInput = {
+    name: sortDirection,
+  };
 
   const [data, count] = await Promise.all([
     prisma.parent.findMany({
@@ -138,9 +163,7 @@ const ParentListPage = async ({
       },
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
-      orderBy: {
-        name: "asc",
-      },
+      orderBy,
     }),
     prisma.parent.count({ where: query }),
   ]);
@@ -157,12 +180,8 @@ const ParentListPage = async ({
               All Parents
             </h1>
             <div className="flex items-center gap-4 self-end">
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/filter.png" alt="" width={14} height={14} />
-              </button>
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <FilterPopover filterGroups={filterGroups} />
+              <SortButton sortLabel="parent names" />
               {role === "admin" && <FormModel table="parent" type="create" />}
             </div>
           </div>

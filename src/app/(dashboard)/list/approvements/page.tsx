@@ -2,8 +2,8 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { getSessionData } from "@/lib/session-utils";
-import Image from "next/image";
 import { FilterPopover } from "@/components/filter";
+import SortButton from "@/components/SortButton";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import prisma from "../../../../../prisma";
 import { Prisma, Approve } from "@prisma/client"; // Updated import
@@ -25,6 +25,7 @@ const filterGroups = [
     options: [
       { label: "Pending", value: "pending" },
       { label: "Approved", value: "accepted" },
+      { label: "Cancelled", value: "cancel" },
     ],
   },
 ];
@@ -102,6 +103,7 @@ const ApprovementListPage = async ({
         return {};
     }
   })();
+  const sortOrder = queryParams.sortOrder === "desc" ? "desc" : "asc";
 
   const [data, count] = await prisma.$transaction([
     (prisma[role] as any).findMany({
@@ -109,6 +111,7 @@ const ApprovementListPage = async ({
       include,
       take: ITEM_PER_PAGE,
       skip: (p - 1) * ITEM_PER_PAGE,
+      orderBy: { name: sortOrder },
     }),
     (prisma[role] as any).count({ where: query }),
   ]);
@@ -174,10 +177,7 @@ const ApprovementListPage = async ({
             </h1>
             <div className="flex items-center gap-4 self-end">
               <FilterPopover filterGroups={filterGroups} />
-              {/* eslint-disable-next-line tailwindcss/no-custom-classname */}
-              <button className="flex size-8 items-center justify-center rounded-full bg-aamYellow">
-                <Image src="/sort.png" alt="" width={14} height={14} />
-              </button>
+              <SortButton sortLabel="user names" />
             </div>
           </div>
         </div>

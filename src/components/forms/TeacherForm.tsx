@@ -7,6 +7,11 @@ import InputField from "../InputField";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import { createTeacher, updateTeacher, TeacherFormData, uploadTeacherImage } from "@/app/actions/actions";
+import {
+  BLOOD_TYPES,
+  BLOOD_TYPE_LABELS,
+  bloodTypeSchema,
+} from "@/lib/blood-types";
 
 const schema = z.object({
   username: z
@@ -22,7 +27,7 @@ const schema = z.object({
   lastName: z.string().min(1, { message: "Last name is required!" }),
   phone: z.string().min(1, { message: "Phone is required!" }),
   address: z.string().min(1, { message: "Address is required!" }),
-  bloodType: z.string().min(1, { message: "Blood Type is required!" }),
+  bloodType: bloodTypeSchema,
   birthday: z.coerce.date({ message: "Birthday is required!" }),
   sex: z.enum(["male", "female"], { message: "Sex is required!" }),
   img: z
@@ -73,22 +78,23 @@ const TeacherForm = ({
     resolver: zodResolver(schema),
   });
   const onSubmit = handleSubmit(async (formData) => {
+    let toastId: string | number | undefined;
     try {
       setIsSubmitting(true);
-      toast.loading(`${type === 'create' ? 'Creating' : 'Updating'} teacher...`);
+      toastId = toast.loading(`${type === "create" ? "Creating" : "Updating"} teacher...`);
 
       // Handle image upload first if a new file is selected
       let imagePath = data?.img; // Keep existing image for updates
       const fileInput = document.getElementById('img') as HTMLInputElement;
       if (fileInput?.files && fileInput.files[0]) {
-        toast.loading('Uploading image...');
+        toast.loading("Uploading image...", { id: toastId });
         const imageFormData = new FormData();
         imageFormData.append('img', fileInput.files[0]);
 
         const uploadResult = await uploadTeacherImage(imageFormData);
-        if (uploadResult.success) {
+        if (uploadResult.success && uploadResult.imagePath) {
           imagePath = uploadResult.imagePath;
-          toast.success('Image uploaded successfully!');
+          toast.loading("Saving teacher...", { id: toastId });
         } else {
           throw new Error(uploadResult.error || 'Failed to upload image');
         }
@@ -118,7 +124,10 @@ const TeacherForm = ({
       }
 
       if (result.success) {
-        toast.success(`Teacher ${type === 'create' ? 'created' : 'updated'} successfully!`);
+        toast.success(
+          `Teacher ${type === "create" ? "created" : "updated"} successfully!`,
+          { id: toastId }
+        );
         // Optionally redirect or close modal
       } else {
         throw new Error(result.error || 'Operation failed');
@@ -126,7 +135,12 @@ const TeacherForm = ({
 
     } catch (error) {
       console.error('Error submitting form:', error);
-      toast.error(`Error ${type === 'create' ? 'creating' : 'updating'} teacher: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      const errorMessage = `Error ${type === "create" ? "creating" : "updating"} teacher: ${error instanceof Error ? error.message : "Unknown error"}`;
+      if (toastId === undefined) {
+        toast.error(errorMessage);
+      } else {
+        toast.error(errorMessage, { id: toastId });
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -199,13 +213,29 @@ const TeacherForm = ({
           register={register}
           error={errors.address}
         />
-        <InputField
-          label="Blood Type"
-          name="bloodType"
-          defaultValue={data?.bloodType}
-          register={register}
-          error={errors.bloodType}
-        />
+        <div className="flex w-full flex-col gap-2 md:w-1/4">
+          <label className="text-xs text-gray-500" htmlFor="bloodType">
+            Blood Type
+          </label>
+          <select
+            id="bloodType"
+            className="w-full rounded-md p-2 text-sm ring-[1.5px] ring-gray-300"
+            {...register("bloodType")}
+            defaultValue={data?.bloodType || ""}
+          >
+            <option value="">Select blood type</option>
+            {BLOOD_TYPES.map((bloodType) => (
+              <option key={bloodType} value={bloodType}>
+                {BLOOD_TYPE_LABELS[bloodType]}
+              </option>
+            ))}
+          </select>
+          {errors.bloodType?.message && (
+            <p className="text-xs text-red-400">
+              {errors.bloodType.message}
+            </p>
+          )}
+        </div>
         <InputField
           label="Birthday"
           name="birthday"

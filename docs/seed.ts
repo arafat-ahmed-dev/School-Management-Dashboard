@@ -7,6 +7,7 @@ import {
   StudentStream,
   ExamType,
   Day,
+  BloodType,
 } from "@prisma/client";
 import { faker } from "@faker-js/faker";
 
@@ -113,7 +114,7 @@ async function main() {
           email: `teacher${i + 1}@school.com`,
           phone: faker.phone.number(),
           address: faker.location.streetAddress(),
-          bloodType: faker.helpers.arrayElement(["A+", "B+", "O+", "AB-"]),
+          bloodType: faker.helpers.arrayElement(Object.values(BloodType)),
           sex: faker.helpers.arrayElement([UserSex.MALE, UserSex.FEMALE]),
           approved: Approve.ACCEPTED,
         },

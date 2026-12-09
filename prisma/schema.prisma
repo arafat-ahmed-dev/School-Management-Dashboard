@@ -31,7 +31,7 @@ model Student {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   img           String?
-  bloodType     String?
+  bloodType     BloodType?
   sex           UserSex?
   birthDate     DateTime?
   gradeId       String?        @db.ObjectId
@@ -59,7 +59,7 @@ model Teacher {
   subjectsId   String[]  @db.ObjectId
   subjects     Subject[] @relation(fields: [subjectsId], references: [id])
   lessons      Lesson[]
-  bloodType    String?
+  bloodType    BloodType?
   birthday     DateTime?
   classes      Class[]
   sex          UserSex?
@@ -196,6 +196,11 @@ model Event {
   class   Class?  @relation(fields: [classId], references: [id])
 }
 
+model CalendarWriteLock {
+  id      String @id @map("_id") @db.ObjectId
+  version Int    @default(0)
+}
+
 model Announcement {
   id          String   @id @default(auto()) @map("_id") @db.ObjectId
   title       String
@@ -223,6 +228,17 @@ model Message {
 
   @@index([recipientId, recipientRole, recipientDeleted, createdAt])
   @@index([senderId, senderRole, senderDeleted, createdAt])
+}
+
+enum BloodType {
+  A_POSITIVE  @map("A+")
+  A_NEGATIVE  @map("A-")
+  B_POSITIVE  @map("B+")
+  B_NEGATIVE  @map("B-")
+  AB_POSITIVE @map("AB+")
+  AB_NEGATIVE @map("AB-")
+  O_POSITIVE  @map("O+")
+  O_NEGATIVE  @map("O-")
 }
 
 enum Day {
