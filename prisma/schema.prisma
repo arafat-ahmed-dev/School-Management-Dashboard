@@ -6,7 +6,6 @@ datasource db {
   provider = "mongodb"
   url      = env("DATABASE_URL")
 }
-
 model Admin {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
   name      String
@@ -206,6 +205,25 @@ model Announcement {
   class   Class?  @relation(fields: [classId], references: [id])
 }
 
+model Message {
+  id              String      @id @default(auto()) @map("_id") @db.ObjectId
+  senderId        String      @db.ObjectId
+  senderRole      MessageRole
+  senderName      String
+  recipientId     String      @db.ObjectId
+  recipientRole   MessageRole
+  recipientName   String
+  subject         String
+  content         String
+  createdAt       DateTime    @default(now())
+  readAt          DateTime?
+  senderDeleted   Boolean     @default(false)
+  recipientDeleted Boolean    @default(false)
+
+  @@index([recipientId, recipientRole, recipientDeleted, createdAt])
+  @@index([senderId, senderRole, senderDeleted, createdAt])
+}
+
 enum Day {
   SUNDAY
   MONDAY
@@ -244,4 +262,11 @@ enum ExamType {
   MIDTERM
   FINAL
   ASSIGNMENT
+}
+
+enum MessageRole {
+  ADMIN
+  TEACHER
+  STUDENT
+  PARENT
 }

@@ -119,8 +119,6 @@ export default function SettingsPage() {
       toast.loading("Changing password...");
 
       const res = await changeUserPassword({
-        userId: user.id,
-        role: user.role,
         currentPassword,
         newPassword,
       });
@@ -290,10 +288,22 @@ export default function SettingsPage() {
             <CardContent>
               <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4 max-w-md">
                 <div className="flex flex-col gap-2">
+                  <Label htmlFor="currentPassword">Current Password</Label>
+                  <Input
+                    id="currentPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
                   <Label htmlFor="newPassword">New Password</Label>
                   <Input
                     id="newPassword"
                     type="password"
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Minimum 8 characters"
@@ -305,6 +315,7 @@ export default function SettingsPage() {
                   <Input
                     id="confirmPassword"
                     type="password"
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter new password"

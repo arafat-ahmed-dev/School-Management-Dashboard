@@ -40,9 +40,6 @@ const AttendanceForm = dynamic(() => import("./forms/AttendanceForm"), {
 const EventForm = dynamic(() => import("./forms/EventForm"), {
   loading: () => <h1>Loading...</h1>,
 });
-const MessageForm = dynamic(() => import("./forms/MessageForm"), {
-  loading: () => <h1>Loading...</h1>,
-});
 const AnnouncementForm = dynamic(() => import("./forms/AnnouncementForm"), {
   loading: () => <h1>Loading...</h1>,
 });
@@ -65,7 +62,6 @@ const FormModal = ({
   | "result"
   | "attendance"
   | "event"
-  | "message"
   | "announcement";
   type: "create" | "update" | "delete";
   data?: any;
@@ -93,7 +89,6 @@ const FormModal = ({
     result: (type, data, onSuccess) => <ResultForm type={type} data={data} onSuccess={onSuccess} />,
     attendance: (type, data, onSuccess) => <AttendanceForm type={type} data={data} />,
     event: (type, data, onSuccess) => <EventForm type={type} data={data} onSuccess={onSuccess} />,
-    message: (type, data, onSuccess) => <MessageForm type={type} data={data} />,
     announcement: (type, data, onSuccess) => <AnnouncementForm type={type} data={data} onSuccess={onSuccess} />,
   };
 
@@ -114,7 +109,6 @@ const FormModal = ({
     result: actions.deleteResult,
     attendance: actions.deleteAttendance,
     event: actions.deleteEvent,
-    message: actions.deleteMessage,
     announcement: actions.deleteAnnouncement,
   };
 

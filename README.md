@@ -27,6 +27,7 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
 - **Event Management**: Manage and display events with dedicated components
 - **Performance Insights**: Detailed performance analytics for students and classes
 - **Dynamic Forms**: Forms for student and teacher registration with validation
+- **Private Messaging**: Role-restricted sending, approved recipients, unread tracking, and private inboxes
 
 ## Technology Stack
 

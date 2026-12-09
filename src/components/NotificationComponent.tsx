@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { getNotificationCounts } from "@/app/actions/actions";
+import { toast } from "sonner";
 
 interface NotificationCounts {
     announcements: number;
@@ -16,6 +17,7 @@ const NotificationComponent = () => {
         messages: 0,
     });
     const [isLoading, setIsLoading] = useState(true);
+    const hasReportedError = useRef(false);
 
     const checkIfRead = (type: "announcements" | "messages", notificationDate: Date) => {
         if (typeof window === "undefined") return false;
@@ -42,15 +44,17 @@ const NotificationComponent = () => {
 
             // For announcements, check if user has visited announcements page recently
             const announcementsRead = checkIfRead("announcements", sevenDaysAgo);
-            const messagesRead = checkIfRead("messages", sevenDaysAgo);
-
             setCounts({
                 announcements: announcementsRead ? 0 : result.announcements,
-                messages: messagesRead ? 0 : result.messages,
+                messages: result.messages,
             });
+            hasReportedError.current = false;
         } catch (error) {
             console.error("Error fetching notification counts:", error);
-            setCounts({ announcements: 0, messages: 0 });
+            if (!hasReportedError.current) {
+                toast.error("Unable to refresh notifications.");
+                hasReportedError.current = true;
+            }
         } finally {
             setIsLoading(false);
         }
@@ -102,7 +106,7 @@ const NotificationComponent = () => {
                 </div>
             </Link>
 
-            {/* Messages - only show when count > 0 (future implementation) */}
+            {/* Messages */}
             {counts.messages > 0 && (
                 <Link href="/list/messages">
                     <div className="relative flex size-7 cursor-pointer items-center justify-center rounded-full bg-white">
