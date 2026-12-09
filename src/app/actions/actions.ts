@@ -3398,6 +3398,7 @@ export async function updateAttendance(
 
     const updateData: any = {};
     let targetLesson = existingAttendance.lesson;
+    let targetStudent: { classId: string | null } | null = null;
 
     if (input.date) {
       const date = new Date(input.date);
@@ -3412,19 +3413,19 @@ export async function updateAttendance(
     if (input.present !== undefined) updateData.present = input.present;
     if (input.studentId) {
       // Check if student exists
-      const student = await prisma.student.findUnique({
+      targetStudent = await prisma.student.findUnique({
         where: { id: input.studentId },
         select: { id: true, classId: true },
       });
 
-      if (!student) {
+      if (!targetStudent) {
         return {
           attendance: null,
           error: "Selected student not found.",
         };
       }
 
-      if (!student.classId) {
+      if (!targetStudent.classId) {
         return {
           attendance: null,
           error: "Selected student is not assigned to any class.",
@@ -3454,10 +3455,12 @@ export async function updateAttendance(
       updateData.lessonId = input.lessonId;
       targetLesson = lesson;
     }
-    const targetStudent = await prisma.student.findUnique({
-      where: { id: input.studentId ?? existingAttendance.studentId },
-      select: { classId: true },
-    });
+    if (!input.studentId) {
+      targetStudent = await prisma.student.findUnique({
+        where: { id: existingAttendance.studentId },
+        select: { classId: true },
+      });
+    }
     if (!targetStudent?.classId || targetStudent.classId !== targetLesson.classId) {
       return {
         attendance: null,
