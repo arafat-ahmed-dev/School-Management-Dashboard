@@ -133,10 +133,11 @@ model Lesson {
 }
 
 model Exam {
-  id        String   @id @default(auto()) @map("_id") @db.ObjectId
-  title     String
-  startTime DateTime
-  endTime   DateTime
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  title         String
+  startTime     DateTime
+  endTime       DateTime
+  resultVersion Int      @default(0)
 
   lessonId String   @db.ObjectId
   lesson   Lesson   @relation(fields: [lessonId], references: [id])

@@ -73,7 +73,7 @@ const StudentForm = ({
       parentId: data?.parentId || "",
     },
   });
-  const uploadedImagePath = useRef<string | null>(null);
+  const uploadedImagePath = useRef<{ file: File; path: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [classes, setClasses] = useState<
     Array<{ id: string; name: string; classId: string }>
@@ -104,16 +104,19 @@ const StudentForm = ({
       return;
     }
 
+    const selectedFile = formData.img instanceof File
+      ? formData.img
+      : formData.img?.[0];
+    const cachedUpload =
+      selectedFile instanceof File &&
+      uploadedImagePath.current?.file === selectedFile
+        ? uploadedImagePath.current
+        : null;
+
     setIsSubmitting(true);
     try {
-      let imagePath = uploadedImagePath.current || data?.img || undefined;
-      const selectedFile = formData.img instanceof File
-        ? formData.img
-        : formData.img?.[0];
-      if (
-        selectedFile instanceof File &&
-        !uploadedImagePath.current
-      ) {
+      let imagePath = cachedUpload?.path || data?.img || undefined;
+      if (selectedFile instanceof File && !cachedUpload) {
         const imageFormData = new FormData();
         imageFormData.append("img", selectedFile);
         const uploadResult = await uploadStudentImage(imageFormData);
@@ -121,7 +124,7 @@ const StudentForm = ({
           throw new Error(uploadResult.error || "Failed to upload image.");
         }
         imagePath = uploadResult.imagePath;
-        uploadedImagePath.current = imagePath;
+        uploadedImagePath.current = { file: selectedFile, path: imagePath };
       }
 
       const studentData: StudentFormValues = {
@@ -302,6 +305,7 @@ const StudentForm = ({
               uploadedImagePath.current = null;
               imageRegistration.onChange(event);
             }}
+            disabled={isSubmitting}
             className="hidden"
           />
           {errors.img?.message && (

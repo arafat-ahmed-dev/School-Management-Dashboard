@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -12,6 +19,7 @@ import {
 } from "@/app/actions/actions";
 import MessageForm from "@/components/forms/MessageForm";
 import type {
+  MessageItem,
   MessagePage,
   MessageRecipient,
   MessageRole,
@@ -21,6 +29,41 @@ type MessageFolder = "inbox" | "sent";
 
 const roleLabel = (role: MessageRole) =>
   role.charAt(0) + role.slice(1).toLowerCase();
+
+function mergeMessagePages(
+  loaded: MessagePage,
+  refreshed: MessagePage,
+  deletedIds: Set<string>
+): MessagePage {
+  const messagesById = new Map<string, MessageItem>();
+  for (const message of loaded.messages) {
+    if (!deletedIds.has(message.id)) messagesById.set(message.id, message);
+  }
+  for (const message of refreshed.messages) {
+    if (!deletedIds.has(message.id)) messagesById.set(message.id, message);
+  }
+
+  const messages = Array.from(messagesById.values()).sort((a, b) => {
+    const dateDifference =
+      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    if (dateDifference) return dateDifference;
+    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+  });
+  const hasMore = loaded.hasMore || refreshed.hasMore;
+  const oldestMessage = messages[messages.length - 1];
+
+  return {
+    messages,
+    hasMore,
+    nextCursor:
+      hasMore && oldestMessage
+        ? {
+            id: oldestMessage.id,
+            createdAt: new Date(oldestMessage.createdAt).toISOString(),
+          }
+        : null,
+  };
+}
 
 const MessagesClient = ({
   inbox,
@@ -40,6 +83,15 @@ const MessagesClient = ({
   const [isPending, startTransition] = useTransition();
   const [inboxPage, setInboxPage] = useState(inbox);
   const [sentPage, setSentPage] = useState(sent);
+  const pagesRef = useRef({ inbox, sent });
+  const serverPagesRef = useRef({ inbox, sent });
+  const deletedMessageIdsRef = useRef({
+    inbox: new Set<string>(),
+    sent: new Set<string>(),
+  });
+  const folderRef = useRef<MessageFolder>("inbox");
+  const folderGenerationRef = useRef(0);
+  const pendingScrollPositionRef = useRef<number | null>(null);
   const [recipientList, setRecipientList] = useState(recipients);
   const [recipientError, setRecipientError] = useState(initialRecipientError);
   const [isRetryingRecipients, setIsRetryingRecipients] = useState(false);
@@ -47,10 +99,49 @@ const MessagesClient = ({
   const currentPage = folder === "inbox" ? inboxPage : sentPage;
   const messages = currentPage.messages;
 
-  useEffect(() => {
-    setInboxPage(inbox);
-    setSentPage(sent);
-  }, [inbox, sent]);
+  const updateFolderPage = useCallback(
+    (target: MessageFolder, page: MessagePage) => {
+      pagesRef.current = { ...pagesRef.current, [target]: page };
+      if (target === "inbox") setInboxPage(page);
+      else setSentPage(page);
+    },
+    []
+  );
+
+  useLayoutEffect(() => {
+    if (
+      serverPagesRef.current.inbox === inbox &&
+      serverPagesRef.current.sent === sent
+    ) {
+      return;
+    }
+
+    serverPagesRef.current = { inbox, sent };
+    folderGenerationRef.current += 1;
+    updateFolderPage(
+      "inbox",
+      mergeMessagePages(
+        pagesRef.current.inbox,
+        inbox,
+        deletedMessageIdsRef.current.inbox
+      )
+    );
+    updateFolderPage(
+      "sent",
+      mergeMessagePages(
+        pagesRef.current.sent,
+        sent,
+        deletedMessageIdsRef.current.sent
+      )
+    );
+    setIsLoadingOlder(false);
+  }, [inbox, sent, updateFolderPage]);
+
+  useLayoutEffect(() => {
+    if (pendingScrollPositionRef.current === null) return;
+    window.scrollTo(0, pendingScrollPositionRef.current);
+    pendingScrollPositionRef.current = null;
+  }, [inboxPage, sentPage]);
 
   useEffect(() => {
     setRecipientList(recipients);
@@ -65,6 +156,14 @@ const MessagesClient = ({
           toast.error(result.error);
           return;
         }
+        pendingScrollPositionRef.current = window.scrollY;
+        const page = pagesRef.current.inbox;
+        updateFolderPage("inbox", {
+          ...page,
+          messages: page.messages.map((message) =>
+            message.id === id ? { ...message, readAt: new Date() } : message
+          ),
+        });
         router.refresh();
       } catch {
         toast.error("Failed to mark the message as read.");
@@ -73,14 +172,22 @@ const MessagesClient = ({
   };
 
   const handleDelete = (id: string) => {
+    const targetFolder = folder;
     startTransition(async () => {
       try {
-        const result = await deleteMessage(id, folder);
+        const result = await deleteMessage(id, targetFolder);
         if (!result.success) {
           toast.error(result.error);
           return;
         }
         toast.success("Message deleted from your view.");
+        deletedMessageIdsRef.current[targetFolder].add(id);
+        pendingScrollPositionRef.current = window.scrollY;
+        const page = pagesRef.current[targetFolder];
+        updateFolderPage(targetFolder, {
+          ...page,
+          messages: page.messages.filter((message) => message.id !== id),
+        });
         router.refresh();
       } catch {
         toast.error("Failed to delete the message.");
@@ -102,28 +209,55 @@ const MessagesClient = ({
   };
 
   const handleLoadOlder = async () => {
-    if (!currentPage.nextCursor) return;
+    const cursor = currentPage.nextCursor;
+    if (!cursor) return;
+    const requestedFolder = folder;
+    const requestGeneration = folderGenerationRef.current;
     setIsLoadingOlder(true);
     try {
-      const nextPage = folder === "inbox"
-        ? await getInboxMessages(currentPage.nextCursor)
-        : await getSentMessages(currentPage.nextCursor);
-      const appendPage = (page: MessagePage): MessagePage => ({
-        ...page,
-        messages: [...currentPage.messages, ...page.messages],
-      });
-
-      if (folder === "inbox") {
-        setInboxPage(appendPage(nextPage));
-      } else {
-        setSentPage(appendPage(nextPage));
+      const nextPage = requestedFolder === "inbox"
+        ? await getInboxMessages(cursor)
+        : await getSentMessages(cursor);
+      if (
+        requestGeneration !== folderGenerationRef.current ||
+        folderRef.current !== requestedFolder
+      ) {
+        return;
       }
+
+      const latestPage = pagesRef.current[requestedFolder];
+      if (
+        latestPage.nextCursor?.id !== cursor.id ||
+        latestPage.nextCursor.createdAt !== cursor.createdAt
+      ) {
+        return;
+      }
+      const existingIds = new Set(latestPage.messages.map((message) => message.id));
+      updateFolderPage(requestedFolder, {
+        ...nextPage,
+        messages: [
+          ...latestPage.messages,
+          ...nextPage.messages.filter((message) => !existingIds.has(message.id)),
+        ],
+      });
     } catch (error) {
-      console.error("Failed to load older messages:", error);
-      toast.error("Could not load older messages. Please retry.");
+      if (requestGeneration === folderGenerationRef.current) {
+        console.error("Failed to load older messages:", error);
+        toast.error("Could not load older messages. Please retry.");
+      }
     } finally {
-      setIsLoadingOlder(false);
+      if (requestGeneration === folderGenerationRef.current) {
+        setIsLoadingOlder(false);
+      }
     }
+  };
+
+  const selectFolder = (target: MessageFolder) => {
+    if (folderRef.current === target) return;
+    folderRef.current = target;
+    folderGenerationRef.current += 1;
+    setIsLoadingOlder(false);
+    setFolder(target);
   };
 
   return (
@@ -150,7 +284,7 @@ const MessagesClient = ({
               key={item}
               type="button"
               aria-pressed={folder === item}
-              onClick={() => setFolder(item)}
+              onClick={() => selectFolder(item)}
               className={`border-b-2 px-3 py-2 text-sm font-medium capitalize ${
                 folder === item
                   ? "border-blue-500 text-blue-600"
