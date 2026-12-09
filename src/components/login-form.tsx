@@ -10,13 +10,6 @@ import {
 } from "./ui/card";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import {
-  Select,
-  SelectItem,
-  SelectTrigger,
-  SelectContent,
-  SelectValue,
-} from "./ui/select"; // Import Select components
 import { signIn } from "next-auth/react";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -74,7 +67,6 @@ export function LoginForm({
     setLoading(true); // Set loading to true when starting login
     const formData = new FormData(e.currentTarget);
     const data = {
-      userType: formData.get("userType") as string, // Include userType in the data object
       username: formData.get("username") as string,
       password: formData.get("password") as string,
     };
@@ -82,15 +74,12 @@ export function LoginForm({
       redirect: false,
       username: data.username,
       password: data.password,
-      userType: data.userType,
     });
     if (result?.error) {
       setError(result?.error);
       setLoading(false);
     } else {
-      // Redirect to user's dashboard based on their role
-      const userRole = data.userType.toLowerCase();
-      window.location.href = `/${userRole}`;
+      window.location.href = "/";
     }
   };
 
@@ -117,20 +106,6 @@ export function LoginForm({
         <CardContent>
           <form onSubmit={handleSubmit}>
             <div className="flex flex-col gap-6">
-              <LabelInputContainer>
-                <Label htmlFor="userType">Role</Label>
-                <Select name="userType" onValueChange={handleInputChange}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select your Role" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Admin">Admin</SelectItem>
-                    <SelectItem value="Student">Student</SelectItem>
-                    <SelectItem value="Teacher">Teacher</SelectItem>
-                    <SelectItem value="Parent">Parent</SelectItem>
-                  </SelectContent>
-                </Select>
-              </LabelInputContainer>
               <div className="grid gap-2">
                 <Label htmlFor="username">Username</Label>
                 <Input
@@ -231,17 +206,3 @@ export function LoginForm({
     </div>
   );
 }
-
-const LabelInputContainer = ({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) => {
-  return (
-    <div className={cn("flex flex-col space-y-2 w-full", className)}>
-      {children}
-    </div>
-  );
-};
