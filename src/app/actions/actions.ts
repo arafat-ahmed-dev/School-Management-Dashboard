@@ -3,13 +3,59 @@
 import { revalidatePath } from "next/cache";
 import prisma from "../../../prisma";
 import { numberToDay } from "@/lib/types";
-import { hashPassword } from "@/lib/hash";
+import { hashPassword, verifyPassword } from "@/lib/hash";
 import { writeFile } from "fs/promises";
 import { join } from "path";
 import { Prisma } from "@prisma/client";
-import { requireServerRole, type AuthResult } from "@/lib/access-control";
+import { requireServerRole, type AuthResult, type UserRole } from "@/lib/access-control";
+import type { MessageItem, MessageRecipient, MessageRole } from "@/lib/messages";
+import { z } from "zod";
 
 type AuthorizedUser = Extract<AuthResult, { authorized: true }>;
+
+const messageRoleMap: Record<UserRole, MessageRole> = {
+  admin: "ADMIN",
+  teacher: "TEACHER",
+  student: "STUDENT",
+  parent: "PARENT",
+};
+
+const messageRecipientRoleSchema = z.enum(["admin", "teacher", "student", "parent"]);
+const sendMessageSchema = z.object({
+  recipientId: z.string().regex(/^[a-f\d]{24}$/i, "Invalid recipient."),
+  recipientRole: messageRecipientRoleSchema,
+  subject: z.string().trim().min(1).max(120),
+  content: z.string().trim().min(1).max(5000),
+});
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8),
+});
+
+async function getApprovedMessageUser(role: UserRole, id: string) {
+  switch (role) {
+    case "admin":
+      return prisma.admin.findFirst({
+        where: { id, approved: "ACCEPTED" },
+        select: { id: true, name: true, email: true },
+      });
+    case "teacher":
+      return prisma.teacher.findFirst({
+        where: { id, approved: "ACCEPTED" },
+        select: { id: true, name: true, email: true },
+      });
+    case "student":
+      return prisma.student.findFirst({
+        where: { id, approved: "ACCEPTED" },
+        select: { id: true, name: true, email: true },
+      });
+    case "parent":
+      return prisma.parent.findFirst({
+        where: { id, approved: "ACCEPTED" },
+        select: { id: true, name: true, email: true },
+      });
+  }
+}
 
 async function getAccessibleClassIds(
   auth: AuthorizedUser
@@ -1297,13 +1343,196 @@ export async function deleteParent(id: string) {
   }
 }
 export async function deleteMessage(id: string) {
-  try {
-    const auth = await requireServerRole(["admin"]);
-    if (!auth.authorized) return { success: false, error: auth.error };
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  const role = messageRoleMap[auth.role];
+  const sent = await prisma.message.updateMany({
+    where: {
+      id,
+      senderId: auth.userId,
+      senderRole: role,
+      senderDeleted: false,
+    },
+    data: { senderDeleted: true },
+  });
+  if (sent.count > 0) {
+    revalidatePath("/list/messages");
     return { success: true };
-  } catch (error) {
-    return { success: false, error: "Failed to delete message" };
   }
+
+  const received = await prisma.message.updateMany({
+    where: {
+      id,
+      recipientId: auth.userId,
+      recipientRole: role,
+      recipientDeleted: false,
+    },
+    data: { recipientDeleted: true },
+  });
+  if (received.count === 0) {
+    return { success: false, error: "Message not found or no longer available." };
+  }
+
+  revalidatePath("/list/messages");
+  return { success: true };
+}
+
+export async function getMessageRecipients(): Promise<MessageRecipient[]> {
+  const auth = await requireServerRole(["admin", "teacher"]);
+  if (!auth.authorized) return [];
+
+  const [admins, teachers, students, parents] = await Promise.all([
+    prisma.admin.findMany({
+      where: { id: { not: auth.userId }, approved: "ACCEPTED" },
+      select: { id: true, name: true, email: true },
+    }),
+    prisma.teacher.findMany({
+      where: { id: { not: auth.userId }, approved: "ACCEPTED" },
+      select: { id: true, name: true, email: true },
+    }),
+    prisma.student.findMany({
+      where: { id: { not: auth.userId }, approved: "ACCEPTED" },
+      select: { id: true, name: true, email: true },
+    }),
+    prisma.parent.findMany({
+      where: { id: { not: auth.userId }, approved: "ACCEPTED" },
+      select: { id: true, name: true, email: true },
+    }),
+  ]);
+
+  return [
+    ...admins.map((user) => ({ ...user, role: "admin" as const })),
+    ...teachers.map((user) => ({ ...user, role: "teacher" as const })),
+    ...students.map((user) => ({ ...user, role: "student" as const })),
+    ...parents.map((user) => ({ ...user, role: "parent" as const })),
+  ].sort((a, b) => a.name.localeCompare(b.name) || a.role.localeCompare(b.role));
+}
+
+export async function sendMessage(input: {
+  recipientId: string;
+  recipientRole: string;
+  subject: string;
+  content: string;
+}) {
+  const auth = await requireServerRole(["admin", "teacher"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  const parsed = sendMessageSchema.safeParse(input);
+  if (!parsed.success) {
+    return { success: false, error: "Enter a valid recipient, subject, and message." };
+  }
+
+  const sender = await getApprovedMessageUser(auth.role, auth.userId);
+  if (!sender) {
+    return { success: false, error: "Your account must be approved to send messages." };
+  }
+
+  const recipient = await getApprovedMessageUser(
+    parsed.data.recipientRole,
+    parsed.data.recipientId
+  );
+  if (!recipient) {
+    return { success: false, error: "Recipient is not an approved account." };
+  }
+
+  await prisma.message.create({
+    data: {
+      senderId: sender.id,
+      senderRole: messageRoleMap[auth.role],
+      senderName: sender.name,
+      recipientId: recipient.id,
+      recipientRole: messageRoleMap[parsed.data.recipientRole],
+      recipientName: recipient.name,
+      subject: parsed.data.subject,
+      content: parsed.data.content,
+    },
+  });
+
+  revalidatePath("/list/messages");
+  return { success: true };
+}
+
+export async function getInboxMessages(): Promise<MessageItem[]> {
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return [];
+
+  return prisma.message.findMany({
+    where: {
+      recipientId: auth.userId,
+      recipientRole: messageRoleMap[auth.role],
+      recipientDeleted: false,
+    },
+    select: {
+      id: true,
+      senderId: true,
+      senderRole: true,
+      senderName: true,
+      recipientId: true,
+      recipientRole: true,
+      recipientName: true,
+      subject: true,
+      content: true,
+      createdAt: true,
+      readAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+}
+
+export async function getSentMessages(): Promise<MessageItem[]> {
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return [];
+
+  return prisma.message.findMany({
+    where: {
+      senderId: auth.userId,
+      senderRole: messageRoleMap[auth.role],
+      senderDeleted: false,
+    },
+    select: {
+      id: true,
+      senderId: true,
+      senderRole: true,
+      senderName: true,
+      recipientId: true,
+      recipientRole: true,
+      recipientName: true,
+      subject: true,
+      content: true,
+      createdAt: true,
+      readAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+}
+
+export async function markMessageAsRead(id: string) {
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) return { success: false, error: auth.error };
+
+  const where = {
+    id,
+    recipientId: auth.userId,
+    recipientRole: messageRoleMap[auth.role],
+    recipientDeleted: false,
+  };
+  const updated = await prisma.message.updateMany({
+    where: { ...where, readAt: null },
+    data: { readAt: new Date() },
+  });
+
+  if (updated.count === 0) {
+    const existing = await prisma.message.findFirst({ where, select: { id: true } });
+    if (!existing) {
+      return { success: false, error: "Message not found or no longer available." };
+    }
+  }
+
+  revalidatePath("/list/messages");
+  return { success: true };
 }
 
 // --- Result Actions ---
@@ -2362,34 +2591,24 @@ export async function getNotificationCounts() {
   const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
   if (!auth.authorized) return { announcements: 0, messages: 0 };
 
-  try {
-    // Get recent announcements count (last 7 days)
-    const sevenDaysAgo = new Date();
-    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-    const recentAnnouncementsCount = await prisma.announcement.count({
+  const [announcements, messages] = await Promise.all([
+    prisma.announcement.count({
+      where: { date: { gte: sevenDaysAgo } },
+    }),
+    prisma.message.count({
       where: {
-        date: {
-          gte: sevenDaysAgo,
-        },
+        recipientId: auth.userId,
+        recipientRole: messageRoleMap[auth.role],
+        recipientDeleted: false,
+        readAt: null,
       },
-    });
+    }),
+  ]);
 
-    // For now, messages count is 0 since Message model doesn't exist yet
-    // You can implement this when the Message model is added to the schema
-    const messagesCount = 0;
-
-    return {
-      announcements: recentAnnouncementsCount,
-      messages: messagesCount,
-    };
-  } catch (error) {
-    console.error("Failed to fetch notification counts:", error);
-    return {
-      announcements: 0,
-      messages: 0,
-    };
-  }
+  return { announcements, messages };
 }
 
 // --- Exam Actions ---
@@ -3415,36 +3634,83 @@ export async function updateUserProfile(data: {
 }
 
 export async function changeUserPassword(data: {
-  userId: string;
-  role: string;
-  currentPassword?: string;
+  currentPassword: string;
   newPassword: string;
 }) {
   try {
     const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
     if (!auth.authorized) return { success: false, error: auth.error };
-    if (auth.role !== "admin" && auth.userId !== data.userId) {
-      return { success: false, error: "Forbidden: You can only change your own password." };
-    }
-    const { userId, role, newPassword } = data;
-    const newHashedPassword = await hashPassword(newPassword);
 
-    if (role === "admin") {
-      await prisma.admin.update({ where: { id: userId }, data: { password: newHashedPassword } });
-    } else if (role === "teacher") {
-      await prisma.teacher.update({ where: { id: userId }, data: { password: newHashedPassword } });
-    } else if (role === "student") {
-      await prisma.student.update({ where: { id: userId }, data: { password: newHashedPassword } });
-    } else if (role === "parent") {
-      await prisma.parent.update({ where: { id: userId }, data: { password: newHashedPassword } });
-    } else {
-      return { success: false, error: "Unknown user role" };
+    const parsed = changePasswordSchema.safeParse(data);
+    if (!parsed.success) {
+      return {
+        success: false,
+        error: "Enter your current password and a new password of at least 8 characters.",
+      };
     }
 
+    let storedPassword: string | null = null;
+    switch (auth.role) {
+      case "admin":
+        storedPassword = (await prisma.admin.findUnique({
+          where: { id: auth.userId },
+          select: { password: true },
+        }))?.password ?? null;
+        break;
+      case "teacher":
+        storedPassword = (await prisma.teacher.findUnique({
+          where: { id: auth.userId },
+          select: { password: true },
+        }))?.password ?? null;
+        break;
+      case "student":
+        storedPassword = (await prisma.student.findUnique({
+          where: { id: auth.userId },
+          select: { password: true },
+        }))?.password ?? null;
+        break;
+      case "parent":
+        storedPassword = (await prisma.parent.findUnique({
+          where: { id: auth.userId },
+          select: { password: true },
+        }))?.password ?? null;
+        break;
+    }
+
+    if (!storedPassword) {
+      return { success: false, error: "Account not found." };
+    }
+    if (!(await verifyPassword(parsed.data.currentPassword, storedPassword))) {
+      return { success: false, error: "Current password is incorrect." };
+    }
+    if (parsed.data.currentPassword === parsed.data.newPassword) {
+      return {
+        success: false,
+        error: "New password must be different from your current password.",
+      };
+    }
+
+    const password = await hashPassword(parsed.data.newPassword);
+    switch (auth.role) {
+      case "admin":
+        await prisma.admin.update({ where: { id: auth.userId }, data: { password } });
+        break;
+      case "teacher":
+        await prisma.teacher.update({ where: { id: auth.userId }, data: { password } });
+        break;
+      case "student":
+        await prisma.student.update({ where: { id: auth.userId }, data: { password } });
+        break;
+      case "parent":
+        await prisma.parent.update({ where: { id: auth.userId }, data: { password } });
+        break;
+    }
+
+    revalidatePath("/list/settings");
     return { success: true };
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error changing password:", error);
-    return { success: false, error: error?.message || "Failed to change password" };
+    return { success: false, error: "Failed to change password. Please try again." };
   }
 }
 

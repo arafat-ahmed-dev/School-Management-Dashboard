@@ -57,6 +57,10 @@ const matchers = [
     matcher: /^\/list\/announcements$/,
     allowedRoles: ["admin", "teacher", "student", "parent"],
   },
+  {
+    matcher: /^\/list\/messages$/,
+    allowedRoles: ["admin", "teacher", "student", "parent"],
+  },
   { matcher: /^\/list\/approvements$/, allowedRoles: ["admin"] },
   {
     matcher: /^\/list\/calendar$/,

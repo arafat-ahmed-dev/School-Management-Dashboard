@@ -105,6 +105,12 @@ const Menu = () => {
           visible: ["admin", "teacher", "student", "parent"],
         },
         {
+          icon: "/message.png",
+          label: "Messages",
+          href: "/list/messages",
+          visible: ["admin", "teacher", "student", "parent"],
+        },
+        {
           icon: "/approvement.png",
           label: "Approvals",
           href: "/list/approvements",
