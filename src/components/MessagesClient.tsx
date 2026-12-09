@@ -1,11 +1,21 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { deleteMessage, markMessageAsRead } from "@/app/actions/actions";
+import {
+  deleteMessage,
+  getInboxMessages,
+  getMessageRecipients,
+  getSentMessages,
+  markMessageAsRead,
+} from "@/app/actions/actions";
 import MessageForm from "@/components/forms/MessageForm";
-import type { MessageItem, MessageRecipient, MessageRole } from "@/lib/messages";
+import type {
+  MessagePage,
+  MessageRecipient,
+  MessageRole,
+} from "@/lib/messages";
 
 type MessageFolder = "inbox" | "sent";
 
@@ -16,17 +26,36 @@ const MessagesClient = ({
   inbox,
   sent,
   recipients,
+  recipientError: initialRecipientError,
   canCompose,
 }: {
-  inbox: MessageItem[];
-  sent: MessageItem[];
+  inbox: MessagePage;
+  sent: MessagePage;
   recipients: MessageRecipient[];
+  recipientError: string | null;
   canCompose: boolean;
 }) => {
   const router = useRouter();
   const [folder, setFolder] = useState<MessageFolder>("inbox");
   const [isPending, startTransition] = useTransition();
-  const messages = folder === "inbox" ? inbox : sent;
+  const [inboxPage, setInboxPage] = useState(inbox);
+  const [sentPage, setSentPage] = useState(sent);
+  const [recipientList, setRecipientList] = useState(recipients);
+  const [recipientError, setRecipientError] = useState(initialRecipientError);
+  const [isRetryingRecipients, setIsRetryingRecipients] = useState(false);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const currentPage = folder === "inbox" ? inboxPage : sentPage;
+  const messages = currentPage.messages;
+
+  useEffect(() => {
+    setInboxPage(inbox);
+    setSentPage(sent);
+  }, [inbox, sent]);
+
+  useEffect(() => {
+    setRecipientList(recipients);
+    setRecipientError(initialRecipientError);
+  }, [initialRecipientError, recipients]);
 
   const handleRead = (id: string) => {
     startTransition(async () => {
@@ -46,7 +75,7 @@ const MessagesClient = ({
   const handleDelete = (id: string) => {
     startTransition(async () => {
       try {
-        const result = await deleteMessage(id);
+        const result = await deleteMessage(id, folder);
         if (!result.success) {
           toast.error(result.error);
           return;
@@ -59,6 +88,44 @@ const MessagesClient = ({
     });
   };
 
+  const handleRetryRecipients = async () => {
+    setIsRetryingRecipients(true);
+    try {
+      setRecipientList(await getMessageRecipients());
+      setRecipientError(null);
+    } catch (error) {
+      console.error("Failed to retry message recipients:", error);
+      setRecipientError("Could not load approved recipients. Retry to compose a message.");
+    } finally {
+      setIsRetryingRecipients(false);
+    }
+  };
+
+  const handleLoadOlder = async () => {
+    if (!currentPage.nextCursor) return;
+    setIsLoadingOlder(true);
+    try {
+      const nextPage = folder === "inbox"
+        ? await getInboxMessages(currentPage.nextCursor)
+        : await getSentMessages(currentPage.nextCursor);
+      const appendPage = (page: MessagePage): MessagePage => ({
+        ...page,
+        messages: [...currentPage.messages, ...page.messages],
+      });
+
+      if (folder === "inbox") {
+        setInboxPage(appendPage(nextPage));
+      } else {
+        setSentPage(appendPage(nextPage));
+      }
+    } catch (error) {
+      console.error("Failed to load older messages:", error);
+      toast.error("Could not load older messages. Please retry.");
+    } finally {
+      setIsLoadingOlder(false);
+    }
+  };
+
   return (
     <main className="flex flex-col gap-6 p-4 md:p-6">
       <header>
@@ -67,7 +134,13 @@ const MessagesClient = ({
       </header>
 
       {canCompose && (
-        <MessageForm recipients={recipients} onSent={() => router.refresh()} />
+        <MessageForm
+          recipients={recipientList}
+          recipientError={recipientError}
+          isRetryingRecipients={isRetryingRecipients}
+          onRetryRecipients={handleRetryRecipients}
+          onSent={() => router.refresh()}
+        />
       )}
 
       <section className="rounded-lg bg-white p-4 shadow-sm md:p-5">
@@ -76,6 +149,7 @@ const MessagesClient = ({
             <button
               key={item}
               type="button"
+              aria-pressed={folder === item}
               onClick={() => setFolder(item)}
               className={`border-b-2 px-3 py-2 text-sm font-medium capitalize ${
                 folder === item
@@ -83,7 +157,9 @@ const MessagesClient = ({
                   : "border-transparent text-gray-500"
               }`}
             >
-              {item === "inbox" ? `Inbox (${inbox.length})` : `Sent (${sent.length})`}
+              {item === "inbox"
+                ? `Inbox (${inboxPage.messages.length})`
+                : `Sent (${sentPage.messages.length})`}
             </button>
           ))}
         </div>
@@ -116,6 +192,7 @@ const MessagesClient = ({
                         {new Intl.DateTimeFormat("en", {
                           dateStyle: "medium",
                           timeStyle: "short",
+                          timeZone: "UTC",
                         }).format(new Date(message.createdAt))}
                       </time>
                     </div>
@@ -147,6 +224,16 @@ const MessagesClient = ({
               );
             })}
           </div>
+        )}
+        {currentPage.hasMore && (
+          <button
+            type="button"
+            disabled={isLoadingOlder}
+            onClick={handleLoadOlder}
+            className="mt-4 rounded border border-gray-300 px-4 py-2 text-sm disabled:opacity-60"
+          >
+            {isLoadingOlder ? "Loading..." : "Load older messages"}
+          </button>
         )}
       </section>
     </main>
