@@ -3,12 +3,8 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import NotificationReader from "@/components/NotificationReader";
-<<<<<<< HEAD
 import { requireServerRole } from "@/lib/access-control";
 import { notFound } from "next/navigation";
-=======
-import { getSessionData } from "@/lib/session-utils";
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Announcement, Prisma } from "@prisma/client";
@@ -84,12 +80,8 @@ const AnnouncementListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-<<<<<<< HEAD
   const andFilters: Prisma.AnnouncementWhereInput[] = [];
   const query: Prisma.AnnouncementWhereInput = { AND: andFilters };
-=======
-  const query: Prisma.AnnouncementWhereInput = {};
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Date",

@@ -2,12 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-<<<<<<< HEAD
 import { requireServerRole } from "@/lib/access-control";
 import { notFound } from "next/navigation";
-=======
-import { getSessionData } from "@/lib/session-utils";
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Prisma, Lesson, Subject, Class, Teacher, Day } from "@prisma/client";
@@ -127,12 +123,8 @@ const LessonListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-<<<<<<< HEAD
   const andFilters: Prisma.LessonWhereInput[] = [];
   const query: Prisma.LessonWhereInput = { AND: andFilters };
-=======
-  const query: Prisma.LessonWhereInput = {};
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Day",
