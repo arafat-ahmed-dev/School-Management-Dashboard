@@ -11,8 +11,9 @@ export const dynamic = "force-dynamic";
 const AdminPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
+  const resolvedSearchParams = await searchParams;
   return (
     <div className="flex flex-col gap-4 p-2 md:flex-row md:p-4">
       {/* LEFT */}
@@ -47,7 +48,7 @@ const AdminPage = async ({
       <div className="flex w-full flex-col gap-8 lg:w-1/3">
         {/* CALENDER */}
         <Suspense fallback={<Skeleton className="h-80 w-full rounded-md" />}>
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
         </Suspense>
         <Suspense fallback={<Skeleton className="h-80 w-full rounded-md" />}>
           <Announcements />

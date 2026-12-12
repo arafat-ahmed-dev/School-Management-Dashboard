@@ -32,7 +32,7 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
 ## Technology Stack
 
 ### Frontend
-- **Next.js 14 (App Router)**
+- **Next.js 15 (App Router)**
 - **TypeScript**
 - **Tailwind CSS**
 - **Shadcn UI Components**
@@ -60,7 +60,7 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/your-username/next-dashboard-ui.git
+   git clone https://github.com/arafat-ahmed-dev/School-Management-Dashboard.git
    ```
 
 2. **Navigate to the project directory:**
@@ -78,13 +78,15 @@ A modern, full-stack dashboard application built with Next.js, TypeScript, and T
    ```env
    DATABASE_URL="mongodb+srv://<Database-UserName>:<Database-Password>@cluster0.czb6d.mongodb.net/<Database-Name>"
    NEXTAUTH_SECRET="<generate-a-strong-random-secret>"
-   NEXT_PUBLIC_ENABLE_DEMO_LOGIN="false"
+   ALLOWED_ORIGINS="https://school.example.com"
+   SEED_PASSWORD="<generate-a-strong-seed-only-password>"
+   HEALTH_CHECK_TOKEN="<generate-a-strong-monitoring-token>"
    ```
-   Set `NEXT_PUBLIC_ENABLE_DEMO_LOGIN` to `"true"` only for deployments where demo accounts should be available. This public setting controls the login UI and is embedded in the client bundle at build time, so build a separate artifact after changing it. The authentication handler checks the deployment's runtime value; keep it set to `"false"` on deployments that must reject demo credentials, regardless of what the UI displays.
+   Add `ALLOWED_ORIGINS` only for origins that should access protected API routes.
 
-5. **Run database migrations:**
+5. **Generate the Prisma client:**
    ```bash
-   npx prisma migrate dev --name init
+   npx prisma generate
    ```
 
 6. **Start the development server:**
@@ -115,9 +117,7 @@ next-dashboard-ui/
 - `build`: Builds the application for production
 - `start`: Starts the production server
 - `lint`: Runs ESLint
-- `format`: Formats code with Prettier
-- `prisma:generate`: Generates Prisma client
-- `prisma:migrate`: Runs database migrations
+- `test`: Runs the Node test suite
 
 ## Contribution Guidelines
 
@@ -130,7 +130,3 @@ We welcome contributions to this project! Please follow these steps:
 ## Contact
 
 For questions or support, please reach out to the project maintainers.
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

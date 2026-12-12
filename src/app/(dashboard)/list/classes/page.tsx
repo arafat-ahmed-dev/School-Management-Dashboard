@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import prisma from "../../../../../prisma";
 import { Prisma, Class, Grade, Teacher } from "@prisma/client";
@@ -18,11 +19,13 @@ type ClassList = Class & {
 const ClassListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -89,9 +92,10 @@ const ClassListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-  const query: Prisma.ClassWhereInput = {};
+  const andFilters: Prisma.ClassWhereInput[] = [];
+  const query: Prisma.ClassWhereInput = { AND: andFilters };
   const grades = await prisma.grade.findMany({
     select: { id: true, level: true },
     orderBy: { level: "asc" },
@@ -115,7 +119,9 @@ const ClassListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.id = student.classId;
+      andFilters.push({ id: student.classId });
+    } else {
+      andFilters.push({ id: { in: [] } });
     }
   } else if (role === "parent") {
     // Parents should only see classes where their children are enrolled
@@ -126,8 +132,12 @@ const ClassListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.id = { in: classIds };
+        andFilters.push({ id: { in: classIds } });
+      } else {
+        andFilters.push({ id: { in: [] } });
       }
+    } else {
+      andFilters.push({ id: { in: [] } });
     }
   }
 
@@ -135,7 +145,7 @@ const ClassListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "teacherId":
-          query.supervisorId = { equals: value };
+          andFilters.push({ supervisorId: { equals: value } });
           break;
         case "search":
           query.OR = [

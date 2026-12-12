@@ -7,8 +7,8 @@ import SortButton from "@/components/SortButton";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import prisma from "../../../../../prisma";
 import { Prisma, Approve } from "@prisma/client"; // Updated import
-import dynamic from "next/dynamic";
 import { Toaster } from "sonner"; // Import Toaster from sonner
+import ClientComponent from "./ClientComponent";
 
 const filterGroups = [
   {
@@ -33,13 +33,14 @@ const filterGroups = [
 const ApprovementListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
+  const resolvedSearchParams = await searchParams;
   // Get current user session for security
   const { userRole } = await getSessionData();
   const host = userRole || "admin";
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const query:
     | Prisma.StudentWhereInput
@@ -158,10 +159,6 @@ const ApprovementListPage = async ({
       ]
       : []),
   ];
-
-  const ClientComponent = dynamic(() => import("./ClientComponent"), {
-    ssr: false,
-  });
 
   return (
     <div className="m-4 mt-0 flex-1 rounded-md bg-white p-4">

@@ -13,7 +13,7 @@ const schema = z.object({
     startTime: z.string().min(1, { message: "Start time is required!" }),
     endTime: z.string().min(1, { message: "End time is required!" }),
     examType: z.enum(["MONTHLY", "MIDTERM", "FINAL", "ASSIGNMENT"], {
-        errorMap: () => ({ message: "Exam type is required!" }),
+        message: "Exam type is required!",
     }),
 });
 

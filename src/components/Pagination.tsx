@@ -30,9 +30,9 @@ const Pagination = ({ page, count }: { page: number; count: number }) => {
   };
 
   return (
-    <div className="p-4 flex items-center justify-between text-gray-500">
+    <div className="flex items-center justify-between p-4 text-gray-500">
       <button
-        className="py-2 px-4 rounded-md bg-slate-200 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+        className="rounded-md bg-slate-200 px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
         disabled={page === 1}
         onClick={() => changePage(page - 1)}
       >
@@ -42,7 +42,7 @@ const Pagination = ({ page, count }: { page: number; count: number }) => {
         {getPageNumbers().map((pageNumber, index) => (
           <button
             key={index}
-            className={`px-2 rounded-sm ${
+            className={`rounded-sm px-2 ${
               pageNumber === page ? "bg-aamSky" : "bg-gray-300"
             } ${pageNumber === '...' ? 'cursor-default' : ''}`}
             onClick={() => typeof pageNumber === 'number' && changePage(pageNumber)}
@@ -53,7 +53,7 @@ const Pagination = ({ page, count }: { page: number; count: number }) => {
         ))}
       </div>
       <button
-        className="py-2 px-4 rounded-md bg-slate-200 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+        className="rounded-md bg-slate-200 px-4 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50"
         disabled={page === totalPages}
         onClick={() => changePage(page + 1)}
       >

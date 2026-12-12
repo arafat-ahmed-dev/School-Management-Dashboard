@@ -13,16 +13,6 @@ import { Label } from "./ui/label";
 import { signIn } from "next-auth/react";
 import { Eye, EyeOff } from "lucide-react";
 
-// Demo credentials shown for recruiters and reviewers.
-const DEMO_ACCOUNTS = [
-  { role: "Admin", username: "admin_scl", password: "Admin@scl" },
-  { role: "Teacher", username: "teacher_scl", password: "Teacher@scl" },
-  { role: "Student", username: "student_scl", password: "Student@scl" },
-  { role: "Parent", username: "parent_scl", password: "Parent@scl" },
-] as const;
-const DEMO_LOGIN_ENABLED =
-  process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
-
 export function LoginForm({
   className,
   ...props
@@ -39,29 +29,6 @@ export function LoginForm({
 
   const togglePasswordVisibility = () => {
     setShowPassword(!showPassword);
-  };
-
-  const handleQuickLogin = async (role: string, username: string, password: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await signIn("credentials", {
-        redirect: false,
-        username,
-        password,
-        userType: role,
-        callbackUrl: `/${role.toLowerCase()}`,
-      });
-      if (result?.error) {
-        setError(result.error);
-        setLoading(false);
-      } else {
-        window.location.href = `/${role.toLowerCase()}`;
-      }
-    } catch {
-      setError("Login failed. Please try again.");
-      setLoading(false);
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -140,9 +107,9 @@ export function LoginForm({
                     onClick={togglePasswordVisibility}
                   >
                     {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
+                      <EyeOff className="size-4" />
                     ) : (
-                      <Eye className="h-4 w-4" />
+                      <Eye className="size-4" />
                     )}
                   </button>
                 </div>
@@ -164,48 +131,6 @@ export function LoginForm({
         </CardContent>
       </Card>
 
-      {DEMO_LOGIN_ENABLED && (
-        <Card className="border-2 border-dashed border-gray-300 bg-gradient-to-br from-gray-50 to-gray-100 dark:border-gray-600 dark:from-gray-900 dark:to-gray-800">
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              Demo Credentials
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Use one of these accounts to sign in as a demo user
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-0">
-            <div className="grid grid-cols-1 gap-2">
-              {DEMO_ACCOUNTS.map((account) => (
-                <div
-                  key={account.role}
-                  className="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-3 text-sm dark:border-gray-700 dark:bg-gray-800"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-gray-900 dark:text-gray-100">
-                      {account.role}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {account.username}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleQuickLogin(account.role, account.username, account.password)}
-                    className="shrink-0 whitespace-nowrap rounded-md bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
-                  >
-                    Quick Login &rarr;
-                  </button>
-                </div>
-              ))}
-            </div>
-            <p className="mt-3 text-[10px] text-gray-500 dark:text-gray-400 text-center">
-              Demo credentials are provided for testing role-based access control
-            </p>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

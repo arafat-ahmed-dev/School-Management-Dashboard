@@ -26,15 +26,6 @@ type AuthCandidate = {
   role: UserRole;
 };
 
-const DEMO_ACCOUNTS: Record<UserRole, { username: string; password: string }> = {
-  admin: { username: "admin_scl", password: "Admin@scl" },
-  teacher: { username: "teacher_scl", password: "Teacher@scl" },
-  student: { username: "student_scl", password: "Student@scl" },
-  parent: { username: "parent_scl", password: "Parent@scl" },
-};
-const DEMO_LOGIN_ENABLED =
-  process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === "true";
-
 export const authOptions: NextAuthOptions = {
   session: { strategy: "jwt" },
   providers: [
@@ -51,13 +42,6 @@ export const authOptions: NextAuthOptions = {
         }
 
         const { username, password } = credentials;
-        const demoRole = (Object.keys(DEMO_ACCOUNTS) as UserRole[]).find(
-          (role) => DEMO_ACCOUNTS[role].username === username
-        );
-        if (demoRole && !DEMO_LOGIN_ENABLED) {
-          return null;
-        }
-
         let candidates: AuthCandidate[];
         switch (credentials.userType as UserType | undefined) {
           case "Admin": {
@@ -102,12 +86,7 @@ export const authOptions: NextAuthOptions = {
         const matchingCandidates = (
           await Promise.all(
             candidates.map(async ({ user, role }) => {
-              const isDemo =
-                DEMO_LOGIN_ENABLED &&
-                demoRole === role &&
-                password === DEMO_ACCOUNTS[role].password;
-              const passwordMatches =
-                isDemo || (await verifyPassword(password, user.password));
+              const passwordMatches = await verifyPassword(password, user.password);
               return passwordMatches ? { user, role } : null;
             })
           )

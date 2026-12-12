@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import prisma from "../../../../../prisma";
 import { Prisma, Parent, ParentType, Student } from "@prisma/client";
@@ -17,11 +18,13 @@ type ParentList = Pick<
 const ParentListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -100,11 +103,27 @@ const ParentListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.ParentWhereInput = {
     approved: "ACCEPTED", // Only show approved parents
   };
+  const andFilters: Prisma.ParentWhereInput[] = [];
+  query.AND = andFilters;
+  if (role === "teacher") {
+    andFilters.push({
+      students: {
+        some: {
+          class: {
+            OR: [
+              { supervisorId: userId },
+              { lessons: { some: { teacherId: userId } } },
+            ],
+          },
+        },
+      },
+    });
+  }
   const filterGroups = [
     {
       title: "Parent type",
@@ -122,10 +141,12 @@ const ParentListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "search":
-          query.OR = [
-            { name: { contains: value, mode: "insensitive" } },
-            { email: { contains: value, mode: "insensitive" } },
-          ];
+          andFilters.push({
+            OR: [
+              { name: { contains: value, mode: "insensitive" } },
+              { email: { contains: value, mode: "insensitive" } },
+            ],
+          });
           break;
         case "type":
           if (value === "none") {

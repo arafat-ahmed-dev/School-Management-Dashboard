@@ -1,15 +1,19 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/option";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import prisma from "../../../../../../prisma";
+import { requireServerRole } from "@/lib/access-control";
 
-const SingleResultPage = async ({ params }: { params: { id: string } }) => {
-    const session = await getServerSession(authOptions);
-    const currentUserRole = session?.user?.role || "admin";
-    const currentUserId = session?.user?.id;
-    const resultId = params.id;
+const SingleResultPage = async ({ params }: { params: Promise<{ id: string }> }) => {
+    const resolvedParams = await params;
+    const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+    if (!auth.authorized) {
+        notFound();
+    }
+
+    const currentUserRole = auth.role;
+    const currentUserId = auth.userId;
+    const resultId = resolvedParams.id;
 
     // Fetch result with all related data
     const result = await prisma.result.findUnique({
@@ -59,6 +63,12 @@ const SingleResultPage = async ({ params }: { params: { id: string } }) => {
     }
     if (currentUserRole === "parent" && result.student?.parentId !== currentUserId) {
         notFound();
+    }
+    if (currentUserRole === "teacher") {
+        const lesson = result.exam?.lesson || result.assignment?.lesson;
+        if (lesson?.teacherId !== currentUserId) {
+            notFound();
+        }
     }
 
     // Helper function to calculate grade

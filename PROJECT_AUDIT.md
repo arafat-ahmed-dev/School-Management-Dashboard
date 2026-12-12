@@ -2,353 +2,359 @@
 
 **Project:** School Management Dashboard  
 **Audit date:** 2026-12-12  
-**Scope:** Frontend, App Router pages, server actions, API routes, authentication, authorization, Prisma/MongoDB data model, uploads, testing, build, dependencies, and deployment readiness
+**Scope:** Frontend, App Router, server actions, API routes, authentication, authorization, Prisma/MongoDB, uploads, testing, dependencies, CI, build, and deployment readiness
 
-## 1. Executive Summary
+## Executive Summary
 
-The project is a full-stack Next.js school management dashboard for admins, teachers, students, and parents. It includes authentication, role-based dashboards, CRUD pages, attendance, calendar/schedule management, results, approvals, announcements, private messaging, uploads, and reporting.
+The project is a full-stack Next.js school management dashboard supporting admins, teachers, students, and parents. It includes role dashboards, users, subjects, classes, lessons, exams, assignments, attendance, results, events, announcements, messages, approvals, profile settings, and analytics.
 
-The application is functional and a production build currently completes successfully. However, it is not yet audit-ready for a sensitive school environment.
+The implementation is substantially hardened since the initial audit. Role-scoped list queries, demo authentication, upload handling, API error responses, CORS, health exposure, Zod compatibility, lint configuration, and CI setup were addressed.
 
-### Main conclusions
+The application is functional and passes build, lint, and focused tests. It is still not ready for an unrestricted public school deployment until external object storage, broader authorization/E2E tests, database constraints, rate limiting, secrets rotation, monitoring, backup procedures, and the remaining Prisma advisory are resolved.
 
-- **High-priority security:** Several list pages overwrite role-scoped Prisma filters with user-supplied query parameters.
-- **High-priority operations:** Dependency audit reports 21 production vulnerabilities, including 2 critical.
-- **Moderate documentation risk:** README instructions still describe Next.js 14, while the project now uses Next.js 15.5.29.
-- **Moderate testing risk:** Automated test coverage is minimal and no browser/E2E test suite is configured.
-- **Moderate configuration risk:** MongoDB/Prisma setup documentation uses migration commands that are not appropriate for Prisma with MongoDB.
-- **Medium reliability risk:** Several server components use direct session checks without a consistent authorization helper, and some API handlers expose internal error details.
+## Remediation Status
 
-## 2. Technology and Architecture
+| Area | Initial Status | Current Status |
+|---|---|---|
+| List-page role filtering | Broken by query parameter overwrite | Fixed with immutable `AND` authorization/filter constraints |
+| Student and parent lists | Teachers could receive broad scope | Fixed with teacher-access constraints |
+| Empty class/subject scopes | Could become unscoped | Fixed with deny-all constraints |
+| Result detail/list access | Teacher access gaps | Fixed with server role checks and teacher lesson scope |
+| Demo credentials | Embedded credentials and quick login | Removed from authentication UI and provider |
+| Seed credentials | Known or random undisclosed passwords | Requires `SEED_PASSWORD`; production seeding disabled |
+| Profile uploads | MIME-only checks and original filenames | Sharp re-encoding, allowlisted formats, resizing, generated filenames |
+| API error disclosure | Internal errors exposed in response bodies | Removed |
+| Legacy logout | Separate JWT/logout implementation | Route removed; UI uses NextAuth `signOut` |
+| CORS | Wildcard origin policy | Same-origin or explicit `ALLOWED_ORIGINS` |
+| Health endpoint | Public database details | Details removed; optional bearer-token protection |
+| Security headers | No explicit application headers | Added baseline headers |
+| Zod schemas | Zod 3 options incompatible with Zod 4 | Updated |
+| ESLint | Missing `standard` config dependency | Removed incompatible extension |
+| Test script | No package test script | Added |
+| CI | No workflow | GitHub Actions workflow added |
+| Dependency audit | 21 findings including 2 critical | 4 high Prisma CLI findings remain |
+
+## Technology Stack
 
 | Area | Implementation |
 |---|---|
-| Framework | Next.js App Router, Next 15.5.29 |
-| Language | TypeScript, React 18 |
-| Styling | Tailwind CSS |
-| UI | Radix/Shadcn-style components |
-| Authentication | NextAuth credentials provider with JWT sessions |
-| Data | Prisma 6.19.3 client with MongoDB |
-| Password hashing | Argon2/bcrypt support through project utilities |
-| Forms | React Hook Form and Zod |
+| Framework | Next.js 15.5.29 App Router |
+| Language | TypeScript |
+| UI | React 18, Tailwind CSS, Radix/Shadcn-style components |
+| Authentication | NextAuth credentials provider, JWT sessions |
+| Database | MongoDB through Prisma 6.19.3 |
+| Passwords | Argon2/bcrypt-compatible project utilities |
+| Forms | React Hook Form, Zod |
 | Charts | Recharts |
-| Calendar | React Big Calendar and React Calendar |
-| State/UI support | Redux Toolkit, Sonner, Next Themes |
+| Calendar | React Big Calendar, React Calendar |
+| Upload processing | Sharp |
+| State/UI | Redux Toolkit, Sonner, Next Themes |
 
-### Main application areas
-
-- Role dashboards: admin, teacher, student, and parent
-- Users: admins, teachers, students, and parents
-- Academic: subjects, classes, lessons, exams, assignments, attendance, and results
-- Planning: events, announcements, and calendars
-- Communication: private messages
-- Account management: approvals and profile settings
-- Analytics: attendance and result/performance components
-
-## 3. Verification Status
-
-The following checks were performed during the audit:
+## Verification Results
 
 | Check | Result |
 |---|---|
 | Production build | Passed |
 | Prisma client generation | Passed |
-| Static route generation | Passed: 26 pages |
-| Security review | Completed |
-| Code-review follow-up | Completed |
-| Automated test suite | Not configured beyond Node test cases |
-| Production dependency audit | 21 findings: 9 moderate, 10 high, 2 critical |
-| CI/CD workflows | None found |
-| Docker configuration | None found |
+| Static/dynamic page generation | Passed |
+| `npm run lint` | Passed |
+| `npm test` | 3 tests passed |
+| Production dependency audit | 4 high findings remain |
+| CI workflow | Present at `.github/workflows/ci.yml` |
+| Docker configuration | Not present |
 
-The production build emits Tailwind CSS lint warnings but does not fail.
+## Architecture
 
-## 4. Security Findings
+### Application Areas
 
-| # | Severity | Area | Evidence | Risk | Remediation |
-|---|---|---|---|---|---|
-| 1 | High | Cross-role filtering | Student/parent authorization is set, then query parameters replace Prisma fields in list pages | An authenticated student or parent may retrieve records outside their class scope | Intersect authorization constraints with filters using Prisma `AND`; never overwrite role scope |
-| 2 | High | Dependency vulnerabilities | `npm audit --omit=dev` | Supply-chain and runtime exposure | Upgrade affected direct/transitive dependencies and re-run audit |
-| 3 | Medium | Result authorization | [result detail page](src/app/(dashboard)/list/results/[id]/page.tsx) | Prevents unauthorized teacher result access | Teacher check compares the result lesson teacher with the current session; keep an explicit no-session rejection |
-| 4 | Medium | API error disclosure | [approval route](src/app/api/auth/approval/route.ts), [logout route](src/app/api/auth/logout/route.ts) | Internal database or verification errors may be sent to clients | Return generic errors and log details only on the server |
-| 5 | Medium | CORS policy | [cors utility](src/lib/cors.ts) | Wildcard origins permit cross-origin browser requests where deployed | Restrict allowed origins and avoid permissive wildcard configuration |
-| 6 | Medium | Legacy logout/auth implementation | [logout route](src/app/api/auth/logout/route.ts) | Uses standalone JWT/cookies separate from NextAuth | Consolidate logout and sessions under the active NextAuth/JWT strategy |
-| 7 | Low | Upload trust boundary | [server actions](src/app/actions/actions.ts) | Filename sanitization and image type checks are incomplete defenses | Re-encode/validate content, limit dimensions, preserve allowlisted formats, and preferably use object storage |
-| 8 | Low | Session fallback | [access control utility](src/lib/access-control.ts), [session utility](src/lib/session-utils.ts) | Some helpers default to a role or null rather than deny by default | Centralize unauthenticated checks and require explicit authorization |
+- Role dashboards: admin, teacher, student, and parent
+- Account models: admin, teacher, student, and parent
+- Academic models: subject, class, grade, lesson, exam, assignment, result, and attendance
+- Communication: private messages
+- Planning: events and announcements
+- Operations: approvals and profile settings
+- Reporting: attendance, result, and performance analytics
 
-### 4.1 Cross-role filter overwrite
+### Authentication Flow
 
-The security review identified filter replacement in these areas:
+- Credentials are verified by the NextAuth Credentials provider.
+- Passwords are verified by the project hash utility.
+- Sessions use JWT strategy.
+- Approved accounts must have `approved === "ACCEPTED"`.
+- Session role and user ID are available to server components and server actions.
+- The middleware applies route-level role allowlists.
+- Server actions apply independent role and resource ownership checks.
 
-- [lessons page](src/app/(dashboard)/list/lessons/page.tsx): role scope is assigned to `query.classId`, then `classId` query parameters replace it.
-- [assignments page](src/app/(dashboard)/list/assignments/page.tsx): role scope is assigned to `query.lesson`, then teacher/class/search parameters replace it.
-- [events page](src/app/(dashboard)/list/events/page.tsx): role scope can be replaced by event filters.
-- [announcements page](src/app/(dashboard)/list/announcements/page.tsx): role scope can be replaced by class filters.
-- [teachers page](src/app/(dashboard)/list/teachers/page.tsx): teacher/subject/class filters can bypass intended parent or student scope.
+## Authorization Audit
 
-The pattern is the same: authorization scope should be combined with filters rather than mutated by the filtering UI.
+### Resolved
 
-### 4.2 Authentication and sessions
+Authorization scopes now remain separate from user-supplied filters in:
 
-The credentials provider:
+- Lessons
+- Assignments
+- Events
+- Announcements
+- Teachers
+- Students
+- Parents
+- Classes
+- Subjects
+- Results
 
-- Loads all matching candidates when no user type is supplied.
-- Requires exactly one password match.
-- Requires an approved `ACCEPTED` status.
-- Uses JWT session strategy.
-- Supports a demo login that is disabled unless `NEXT_PUBLIC_ENABLE_DEMO_LOGIN="true"`.
+Student and parent routes deny access when no class or child scope is available instead of returning all records.
 
-Demo accounts are defined in [auth options](src/app/api/auth/[...nextauth]/option.ts). Their passwords should never be enabled in production.
+Teacher list scope is limited to supervised or taught classes. Parent list scope is limited to parents of students in teacher-accessible classes.
 
-### 4.3 Middleware
+### Remaining Review
 
-[middleware](src/middleware.ts) performs route-level role checks:
+The following areas need integration tests rather than source-only review:
 
-- `/admin/*`: admin
-- `/student/*`: student
-- `/teacher/*`: teacher
-- `/parent/*`: parent
-- `/list/*`: route-specific role allowlists
+- JWT role changes after account approval or reassignment
+- Teacher reassignment ownership
+- Parent-child relationship changes
+- Middleware and server-action consistency
+- Direct API and server-action requests
+- Cross-role filter combinations
+- Backward-compatible backup pages
 
-Middleware is useful UX enforcement, but server actions and data queries also need independent authorization. Middleware protects paths, not every database operation.
+## Security Findings
 
-### 4.4 API routes
+### Resolved Findings
 
-The API surface is small:
+| Finding | Resolution |
+|---|---|
+| Query filters could overwrite role scope | Replaced mutations with immutable `AND` filter arrays |
+| Missing teacher/student/parent scopes | Added explicit role checks and deny-all fallbacks |
+| Demo credential bypass | Removed demo provider logic and demo UI |
+| Hard-coded seed credentials | Replaced with required `SEED_PASSWORD` |
+| Direct upload of original image bytes | Sharp re-encoding and opaque filenames |
+| Wildcard CORS | Same-origin or configured origin allowlist |
+| Internal API errors | Generic client responses |
+| Legacy JWT logout route | Removed unused route |
+| Public health database details | Removed details and added optional bearer authentication |
+| Zod 3 API incompatibility | Updated enum schemas for Zod 4 |
+| ESLint config failure | Removed missing `standard` extension |
+| Missing CI and test scripts | Added scripts and workflow |
 
-- [NextAuth handler](src/app/api/auth/[...nextauth]/route.ts)
-- [approval API](src/app/api/auth/approval/route.ts)
-- [legacy logout API](src/app/api/auth/logout/route.ts)
-- [session API](src/app/api/session/route.ts)
-- [health API](src/app/api/health/route.ts)
+### Residual Security Risks
 
-The approval API correctly rejects unauthenticated users and non-admin users. It should replace dynamic Prisma model access with an explicit role-to-model switch and validate role/action enums more strictly.
+| Severity | Area | Risk | Required Action |
+|---|---|---|---|
+| High | Dependency advisories | 4 Prisma CLI transitive high findings | Upgrade only when Prisma MongoDB support can safely be used, or formally risk-accept |
+| High | Public uploads | Files remain under `public/uploads` and are not externally isolated | Use object storage and signed URLs |
+| Medium | Credential abuse | No application-level login rate limiting | Add rate limiting and abuse monitoring |
+| Medium | Test coverage | No auth, server-action, or browser authorization tests | Add integration and E2E tests |
+| Medium | Secrets | `.env*` files may exist locally or in deployment history | Rotate secrets and verify repository history |
+| Medium | Security headers | Baseline headers exist but CSP needs a complete policy | Add strict CSP and verify third-party scripts |
+| Medium | API model access | Approval API uses dynamic Prisma model lookup | Replace with explicit role switches and narrow selects |
+| Medium | Health exposure | Optional protection depends on deployment setting | Require `HEALTH_CHECK_TOKEN` in production |
+| Low | Session utilities | Multiple session helpers use different defaults | Consolidate around `requireServerRole` |
+| Low | Legacy backup pages | Backup pages and route variants remain in source | Remove obsolete code once behavior is verified |
 
-The health endpoint deliberately returns database connectivity details. It is suitable for infrastructure monitoring, but should not expose deployment-level details publicly.
+## Upload Security
 
-### 4.5 Upload security
+Profile upload handling currently:
 
-Profile upload logic in [server actions](src/app/actions/actions.ts):
+- Requires an admin session.
+- Checks for a 5 MB maximum.
+- Validates the decoded Sharp image format.
+- Allows JPEG, PNG, and WebP input.
+- Rotates and resizes images.
+- Re-encodes output as WebP.
+- Generates a server-side UUID filename.
+- Writes to `public/uploads`.
 
-- Requires admin role.
-- Checks `image/*` MIME type.
-- Limits the file to 5 MB.
-- Sanitizes the filename.
-- Writes into `public/uploads`.
+Recommended production changes:
 
-Recommended improvements:
+- Store files in object storage.
+- Enforce MIME and image-signature validation at the storage boundary.
+- Generate signed URLs or CDN URLs.
+- Add upload quotas and malware scanning.
+- Remove unreferenced files through lifecycle policies.
 
-- Validate actual file signatures.
-- Normalize or re-encode images.
-- Prevent SVG and executable polyglot uploads.
-- Generate opaque server filenames.
-- Move uploads out of the application filesystem for scaling.
-- Use object storage and signed URLs for production.
+## API and CORS
 
-## 5. Data Model Audit
+The approval API rejects unauthenticated users and non-admin users. It now validates action and role enums and avoids returning database error details.
 
-The Prisma schema uses MongoDB with Prisma. Model coverage includes users, classes, subjects, lessons, exams, assignments, results, attendance, events, announcements, messages, and calendar locking.
+CORS behavior allows same-origin requests or origins configured in `ALLOWED_ORIGINS`.
 
-### Data integrity observations
+For production:
 
-| Area | Observation | Risk |
+- Set `ALLOWED_ORIGINS` explicitly.
+- Reject unknown origins.
+- Add CSRF protection appropriate to credential-bearing mutations.
+- Replace dynamic Prisma model indexing with explicit model switches.
+- Return only public account fields or success identifiers.
+
+## Data Model Audit
+
+[Prisma schema](prisma/schema.prisma) uses MongoDB and includes users, classes, subjects, lessons, exams, assignments, results, attendance, events, announcements, messages, and calendar locking.
+
+### Integrity Risks
+
+| Area | Risk | Recommendation |
 |---|---|---|
-| Result records | `examId`, `assignmentId`, and `studentId` are optional | A result can be detached from required entities |
-| Result uniqueness | No compound unique constraint | Duplicate result records may be created |
-| Score limits | No database constraints on `score` and `maxScore` | Invalid or division-by-zero values may enter |
-| Lesson references | Some optional subject references | Scheduling/reporting records may be incomplete |
-| Password fields | Password hashes are stored directly in role models | Requires proper hashing and rotation controls |
-| Refresh tokens | Several models include refresh-token fields | Verify whether inactive legacy auth is still using them |
-| Approval enum | Approval status is represented as an enum | Ensure all account types consistently enforce `ACCEPTED` |
-| Calendar locking | `CalendarWriteLock` exists | Verify transaction-level behavior under concurrent writes |
+| Result entities | Exam, assignment, and student references are optional | Require exactly one assessment and a student |
+| Result uniqueness | No compound uniqueness | Add application-level duplicate prevention and schema validation |
+| Scores | No database constraint for score range | Validate at every mutation and audit existing data |
+| Password fields | Passwords are role-model fields | Keep hashes only and rotate demo/sample credentials |
+| Refresh tokens | Legacy fields remain | Remove fields or migration paths once legacy auth is confirmed unused |
+| Calendar lock | Concurrent lock behavior requires validation | Add concurrency tests |
+| Data migrations | MongoDB and Prisma workflow differs from relational databases | Document `db push`/seed/backup procedures |
 
-Review [Prisma schema](prisma/schema.prisma) before adding constraints, because MongoDB and schema migration behavior differ from relational providers.
+## Testing and Quality
 
-## 6. Authorization Model
-
-The authorization model is role-based:
-
-- Admin: broad CRUD and approval access
-- Teacher: lesson, class, exam, assignment, attendance, and result operations
-- Student: own result, class, attendance, and dashboard access
-- Parent: own children's records and related class information
-
-Server actions in [actions.ts](src/app/actions/actions.ts) are a strong point: many mutations now call `requireServerRole` and enforce teacher ownership for lessons and related entities.
-
-Remaining gaps are mainly list-page filter composition and legacy pages outside the main active routes.
-
-## 7. Data Access and Server Actions
-
-### Strengths
-
-- Server actions use centralized role checks.
-- Calendar validation is separated into [calendar-validation.ts](src/lib/calendar-validation.ts).
-- Access-control helpers exist for reuse.
-- Many Prisma queries use role-derived filters.
-- Result and teacher detail pages no longer default unauthenticated users to admin behavior.
-
-### Weaknesses
-
-- Duplicate session utilities and role checks increase maintenance risk.
-- Some functions silently return empty arrays or unauthorized responses rather than consistently returning typed errors.
-- `getCurrentRole` is deprecated and can default to admin; it should be removed once no longer used.
-- Dynamic filters are constructed from raw route parameters in several pages.
-- Write operations that rely only on UI state may drift from database authorization.
-- Pagination and sorting are implemented inconsistently across list pages.
-
-## 8. Frontend and UX
-
-The application provides:
-
-- Responsive dashboard layouts
-- Tables and filters
-- Pagination
-- Role-specific navigation
-- Charts and analytics
-- Calendar views
-- Form modals
-- Dark-mode support
-- Sonner toast feedback
-
-### UX observations
-
-- Authentication and approval flows provide useful feedback, but some errors are generic.
-- Loading, empty, and error states are inconsistent across pages.
-- Several backup pages remain in source and may confuse maintenance and automated analysis.
-- Tailwind lint warnings remain after a successful build.
-- Some components contain duplicated data-fetching and role-filter logic.
-- Accessibility should be reviewed for dialogs, table navigation, image alt text, keyboard behavior, and form labels.
-
-## 9. Testing and Quality
-
-### Existing testing
-
-One Node test file exists:
+### Existing
 
 - [calendar-validation.test.ts](src/lib/calendar-validation.test.ts)
+- Package `test` script
+- GitHub Actions workflow
 
-It covers calendar day/time parsing, lesson duration, and recurring event overlap behavior.
+The existing tests cover strict day/time parsing, lesson duration, and half-open recurring event overlap.
 
-### Missing test coverage
+### Required Coverage
 
-- Authentication success/failure and approval enforcement
-- JWT/session role tampering
-- Middleware route authorization
-- Server action authorization
-- Cross-role filter bypasses
+- Authentication success and failure
+- Account approval enforcement
+- Session role tampering
+- Middleware route roles
+- Server-action role checks
+- Cross-role list filter combinations
+- Student, parent, teacher, and admin data isolation
+- Upload MIME/signature and size enforcement
+- Private messaging recipients
 - CRUD validation
-- Teacher ownership
-- Parent/student result isolation
-- Upload content and size enforcement
-- Messaging recipient authorization
 - Pagination and sorting
-- API route status codes and CORS
-- Browser/E2E workflows
+- CORS and API status codes
 - Database seed/reset behavior
 - Concurrent calendar writes
+- Browser login/dashboard/CRUD workflows
 
-No test script is configured in [package.json](package.json).
+## Dependency Audit
 
-## 10. Dependency Audit
+`npm audit --omit=dev` reports 4 high findings:
 
-`npm audit --omit=dev` reports:
+- `@prisma/config`
+- `deepmerge-ts`
+- `effect`
+- `prisma`
 
-- 9 moderate vulnerabilities
-- 10 high vulnerabilities
-- 2 critical vulnerabilities
-- 21 total
+All 4 are in the Prisma 6 CLI dependency chain. Prisma 7 provides a fix path but Prisma 7 currently does not provide supported MongoDB integration for this project. Do not upgrade until MongoDB support is verified in the target release.
 
-Reported packages include `@hono/node-server`, `@prisma/config`, `@shadcn/ui`, `@ts-morph/common`, `body-parser`, `cross-spawn`, `deepmerge-ts`, `effect`, `fast-uri`, `follow-redirects`, `hono`, `minimatch`, `mongodb`, `next`, `postcss`, `prisma`, `qs`, `shadcn`, `ts-morph`, `zod`, and related transitive packages.
+Before upgrading:
 
-The direct Next.js upgrade to 15.5.29 was an improvement, but dependency cleanup remains incomplete.
+1. Back up the database.
+2. Test Prisma generation.
+3. Test every MongoDB CRUD surface.
+4. Test seed behavior.
+5. Verify production connection configuration.
+6. Re-run build, tests, lint, and audit.
 
-## 11. Build and Deployment
+## Build and CI
 
-### Build status
+### Build
 
-The production build succeeds with Next.js 15.5.29 and Prisma 6.19.3.
+- `npm run build`: passed
+- `npm run lint`: passed
+- `npm test`: passed
+- Prisma generation: passed
 
-Known build notes:
+The build may warn about multiple workspace lockfiles and tracing root selection.
 
-- Next.js detected an outer workspace lockfile and warns that tracing root selection may be incorrect.
-- The build emits Tailwind CSS lint warnings.
-- The Next app is fully dynamic for most dashboard routes.
-- 26 static/dynamic pages generate successfully.
+### CI
 
-### Deployment gaps
+The workflow runs:
 
-- No CI workflow
-- No Docker configuration
-- No deployment manifests
-- No backup and restore procedure
-- No database migration strategy
-- No secrets-management documentation
-- No observability or application telemetry
-- No Sentry/error reporting configuration
-- No rate limiting for credential login
-- No security headers configuration
-- No CSP configuration outside Next Image SVG policy
-- No explicit production cache policy review
+- Dependency installation
+- Tests
+- Lint
+- Production build
 
-## 12. Documentation and Repository Health
+CI should later add dependency audit and a database-backed integration stage.
 
-Documentation issues identified:
+## Deployment Readiness
 
-- [README](README.md) says Next.js 14, while dependencies use Next.js 15.
-- README documents `npx prisma migrate dev`, which is not the normal schema workflow for MongoDB.
-- README documents scripts that are missing from [package.json](package.json):
-  - `format`
-  - `prisma:generate`
-  - `prisma:migrate`
-- No LICENSE file is present despite a README license section.
-- Placeholder GitHub clone URL remains.
-- Husky is mentioned but no Husky configuration was found.
-- `node init` runs as part of development/build scripts and must be understood and reviewed for deterministic setup behavior.
+### Before Public Deployment
 
-## 13. Remediation Plan
+1. Rotate `DATABASE_URL`, `NEXTAUTH_SECRET`, and all external credentials.
+2. Set explicit `ALLOWED_ORIGINS`.
+3. Set `HEALTH_CHECK_TOKEN` and use the health route only through infrastructure.
+4. Remove or prevent demo records and set a strong `SEED_PASSWORD`.
+5. Back up and restore MongoDB regularly.
+6. Enable structured logging and monitoring.
+7. Add login rate limiting and alerting.
+8. Add a strict CSP.
+9. Move uploads to object storage.
+10. Complete authorization and E2E test coverage.
+
+### Operational Requirements
+
+- Database backup and restore drill
+- Incident and secret rotation process
+- Dependency update and audit cadence
+- Application and database monitoring
+- Error-reporting and log retention policy
+- Release rollback procedure
+- Environment variable inventory
+- Access and retention policy for school records
+
+## Documentation and Repository Health
+
+The README should be kept synchronized with:
+
+- Next.js 15
+- Node 24 requirements
+- MongoDB/Prisma setup
+- `SEED_PASSWORD`
+- `HEALTH_CHECK_TOKEN`
+- `ALLOWED_ORIGINS`
+- `npm test`
+- `npm run lint`
+- `npm run build`
+
+Obsolete backup pages and legacy logout code should be removed once behavior is confirmed. Documentation and package scripts should remain source-controlled.
+
+## Remediation Plan
 
 ### Immediate
 
-1. Fix every role-scoped list filter so authorization cannot be overwritten.
-2. Upgrade or replace dependencies with audit findings.
-3. Remove demo credentials and secrets from production.
-4. Rotate any secrets that may have existed in `.env`, `.env.local`, logs, or source history.
-5. Replace generic API error responses with server-only logging.
-6. Validate and constrain upload content.
-7. Restrict CORS origins.
-8. Consolidate NextAuth and legacy JWT/logout flows.
+1. Resolve or risk-accept the Prisma advisory chain.
+2. Complete authorization E2E tests.
+3. Add login rate limiting.
+4. Rotate deployed secrets.
+5. Restrict health and monitoring access.
 
-### Short term
-
-1. Add authorization tests for every role and resource.
-2. Add server action tests.
-3. Add NextAuth and middleware tests.
-4. Add an E2E suite for login, dashboard, CRUD, approval, messaging, and uploads.
-5. Add database constraint tests for results and attendance.
-6. Update README and setup scripts.
-7. Add CI for install, test, lint, build, audit, and Prisma generation.
-8. Document backup, restore, and incident procedures.
-
-### Medium term
+### Short Term
 
 1. Move uploads to object storage.
-2. Add structured logging and telemetry.
-3. Add security headers and CSP.
-4. Add rate limiting and login abuse monitoring.
-5. Add database indexes and query performance monitoring.
-6. Remove obsolete backup pages and duplicate session utilities.
-7. Add accessibility and browser automation checks.
-8. Establish release and database change processes.
+2. Add database constraint tests.
+3. Replace dynamic approval model access.
+4. Add server-action integration tests.
+5. Add API and CORS tests.
+6. Add browser workflows.
+7. Remove obsolete backup pages.
+8. Add audit results to CI.
 
-## 14. Final Recommendation
+### Medium Term
 
-The project should be considered **not production-ready for a real school deployment** until the high-priority authorization filter and dependency findings are resolved.
+1. Add structured monitoring and alerting.
+2. Add CSP and security header tests.
+3. Add database backup automation.
+4. Add cache and performance monitoring.
+5. Add accessibility automation.
+6. Add dependency update automation.
+7. Document incident response and record retention.
 
-After those fixes, it can move toward production with staged remediation:
+## Final Recommendation
 
-1. Security fixes and dependency upgrades
-2. Test and CI coverage
-3. Deployment hardening
-4. Operational monitoring and backup/recovery
+The remediated codebase is suitable for continued development and controlled staging. It is not yet approved for unrestricted production use by a real school.
 
-The current codebase is suitable for continued development and can support a staged production launch once role isolation and dependency risk are verified.
+Production approval should require:
+
+1. A resolved or formally accepted dependency risk.
+2. Passing authorization, upload, API, and browser tests.
+3. Protected secrets and monitoring.
+4. Backup and restore validation.
+5. Object storage for uploads.
+6. Production environment hardening and reviewed CSP.

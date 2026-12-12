@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Prisma, Subject, Teacher } from "@prisma/client";
@@ -17,11 +18,13 @@ type SubjectList = Subject & {
 const SubjectListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   const columns = [
     {
@@ -98,9 +101,10 @@ const SubjectListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-  const query: Prisma.SubjectWhereInput = {};
+  const andFilters: Prisma.SubjectWhereInput[] = [];
+  const query: Prisma.SubjectWhereInput = { AND: andFilters };
   const filterGroups = [
     {
       title: "Teacher assignment",
@@ -120,9 +124,9 @@ const SubjectListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.classes = {
-        some: { id: student.classId },
-      };
+      andFilters.push({ classes: { some: { id: student.classId } } });
+    } else {
+      andFilters.push({ id: { in: [] } });
     }
   } else if (role === "parent") {
     // Parents should only see subjects taught in their children's classes
@@ -133,32 +137,29 @@ const SubjectListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.classes = {
-          some: { id: { in: classIds } },
-        };
+        andFilters.push({ classes: { some: { id: { in: classIds } } } });
+      } else {
+        andFilters.push({ id: { in: [] } });
       }
+    } else {
+      andFilters.push({ id: { in: [] } });
     }
   } else if (role === "teacher") {
     // Teachers should only see subjects they teach
-    query.teachers = {
-      some: { id: userId || "" },
-    };
+    andFilters.push({ teachers: { some: { id: userId } } });
   }
 
   for (const [key, value] of Object.entries(queryParams)) {
     if (value !== undefined) {
       switch (key) {
         case "search":
-          query.name = { contains: value, mode: "insensitive" };
+          andFilters.push({ name: { contains: value, mode: "insensitive" } });
           break;
         case "teacherAssignment":
           if (value === "assigned" || value === "unassigned") {
-            query.AND = [
-              {
-                teachers:
-                  value === "assigned" ? { some: {} } : { none: {} },
-              },
-            ];
+            andFilters.push({
+              teachers: value === "assigned" ? { some: {} } : { none: {} },
+            });
           }
           break;
         default:

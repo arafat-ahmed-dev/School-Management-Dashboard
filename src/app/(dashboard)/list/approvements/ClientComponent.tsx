@@ -59,37 +59,37 @@ const ClientComponent = ({ item, role }: ClientComponentProps) => {
   return (
     <tr
       key={item.id}
-      className="border-b border-gray-200 even:bg-slate-50 text-sm hover:bg-aamPurpleLight"
+      className="border-b border-gray-200 text-sm even:bg-slate-50 hover:bg-aamPurpleLight"
     >
-      <td className="flex items-center gap-4 text-xs md:text-sm md:p-4 p-2 md:px-2">
+      <td className="flex items-center gap-4 p-2 text-xs md:p-4 md:px-2 md:text-sm">
         {item.name}
       </td>
       {role !== "admin" && (
-        <td className="text-xs md:text-sm capitalize">
+        <td className="text-xs capitalize md:text-sm">
           {item.class?.name ||
             item.subjects?.map((subject) => subject.subjectId).join(", ") ||
             item.students?.map((student) => student.name).join(", ")}
         </td>
       )}
-      <td className="hidden md:table-cell text-xs p-2">
+      <td className="hidden p-2 text-xs md:table-cell">
         {new Intl.DateTimeFormat("en-US").format(
           new Date(item.createdAt || Date.now())
         )}
       </td>
-      <td className="hidden md:table-cell text-xs p-2">{approved}</td>
+      <td className="hidden p-2 text-xs md:table-cell">{approved}</td>
       <td>
-        <div className="flex items-center gap-2 justify-center flex-col md:flex-row">
+        <div className="flex flex-col items-center justify-center gap-2 md:flex-row">
           {approved === "PENDING" && (
             <>
               <button
-                className="bg-green-500 w-[60px] md:w-[75px] text-[11px] md:text-sm text-white px-2 py-1 rounded"
+                className="w-[60px] rounded bg-green-500 px-2 py-1 text-[11px] text-white md:w-[75px] md:text-sm"
                 onClick={() => handleAction(item.id, "ACCEPTED")}
                 disabled={loading}
               >
                 {loading ? "Loading..." : "Approve"}
               </button>
               <button
-                className="bg-red-500 w-[60px] md:w-[75px] text-[11px] md:text-sm text-white px-2 py-1 rounded"
+                className="w-[60px] rounded bg-red-500 px-2 py-1 text-[11px] text-white md:w-[75px] md:text-sm"
                 onClick={() => handleAction(item.id, "CANCEL")}
                 disabled={loading}
               >
