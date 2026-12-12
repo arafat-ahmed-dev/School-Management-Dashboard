@@ -108,7 +108,6 @@ const ParentListPage = async ({
   const query: Prisma.ParentWhereInput = {
     approved: "ACCEPTED", // Only show approved parents
   };
-<<<<<<< HEAD
   const andFilters: Prisma.ParentWhereInput[] = [];
   query.AND = andFilters;
   if (role === "teacher") {
@@ -125,8 +124,6 @@ const ParentListPage = async ({
       },
     });
   }
-=======
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Parent type",

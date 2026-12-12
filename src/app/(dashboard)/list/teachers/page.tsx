@@ -131,11 +131,8 @@ const TeacherListPage = async ({
   const query: Prisma.TeacherWhereInput = {
     approved: "ACCEPTED", // Only show approved teachers
   };
-<<<<<<< HEAD
   const andFilters: Prisma.TeacherWhereInput[] = [];
   query.AND = andFilters;
-=======
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Subject assignment",

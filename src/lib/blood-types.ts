@@ -25,12 +25,7 @@ export const BLOOD_TYPE_LABELS: Record<BloodType, string> = {
 };
 
 export const bloodTypeSchema = z.enum(BLOOD_TYPES, {
-<<<<<<< HEAD
   message: "Select a valid blood type.",
-=======
-  required_error: "Blood Type is required!",
-  invalid_type_error: "Select a valid blood type.",
->>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
 });
 
 export function formatBloodType(bloodType: BloodType | null | undefined): string {
