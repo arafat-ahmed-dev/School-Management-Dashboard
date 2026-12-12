@@ -94,8 +94,12 @@ const ClassListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
+<<<<<<< HEAD
   const andFilters: Prisma.ClassWhereInput[] = [];
   const query: Prisma.ClassWhereInput = { AND: andFilters };
+=======
+  const query: Prisma.ClassWhereInput = {};
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const grades = await prisma.grade.findMany({
     select: { id: true, level: true },
     orderBy: { level: "asc" },

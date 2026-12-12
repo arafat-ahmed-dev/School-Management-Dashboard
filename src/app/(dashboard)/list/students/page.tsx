@@ -174,6 +174,7 @@ const StudentListPage = async ({
   const query: Prisma.StudentWhereInput = {
     approved: "ACCEPTED", // Only show approved students
   };
+<<<<<<< HEAD
   const andFilters: Prisma.StudentWhereInput[] = [];
   query.AND = andFilters;
   if (role === "teacher") {
@@ -186,6 +187,8 @@ const StudentListPage = async ({
       },
     });
   }
+=======
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Sex",
@@ -216,6 +219,11 @@ const StudentListPage = async ({
               { email: { contains: value, mode: "insensitive" } },
             ],
           });
+          break;
+        case "sex":
+          if (value === "MALE" || value === "FEMALE") {
+            query.sex = value;
+          }
           break;
         case "sex":
           if (value === "MALE" || value === "FEMALE") {
