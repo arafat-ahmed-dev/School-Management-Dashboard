@@ -3,14 +3,14 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import { ITEM_PER_PAGE } from "@/lib/setting";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/option";
 import { Prisma, Result, Student, Exam, Assignment } from "@prisma/client";
 import Image from "next/image";
 import Link from "next/link";
 import prisma from "../../../../../prisma";
 import { FilterPopover } from "@/components/filter";
 import SortButton from "@/components/SortButton";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 
 // import DataService from "@/services/data-service";
 // import ClientResultPage from "./ClientResultPage";
@@ -29,13 +29,17 @@ type ResultList = Result & {
 const ResultPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  const session = await getServerSession(authOptions);
-  const currentUserRole = session?.user?.role || "admin";
-  const currentUserId = session?.user?.id;
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) {
+    notFound();
+  }
+  const currentUserRole = auth.role;
+  const currentUserId = auth.userId;
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const filterGroups = [
     {
@@ -57,6 +61,15 @@ const ResultPage = async ({
     query.student = {
       parentId: currentUserId,
     };
+  } else if (currentUserRole === "teacher") {
+    query.AND = [
+      {
+        OR: [
+          { exam: { lesson: { teacherId: currentUserId } } },
+          { assignment: { lesson: { teacherId: currentUserId } } },
+        ],
+      },
+    ];
   }
   // Admin and Teacher can see all results - no additional filtering needed
 

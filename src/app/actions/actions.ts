@@ -4,7 +4,9 @@ import { revalidatePath } from "next/cache";
 import prisma from "../../../prisma";
 import { hashPassword, verifyPassword } from "@/lib/hash";
 import { writeFile } from "fs/promises";
+import { randomUUID } from "crypto";
 import { join } from "path";
+import sharp from "sharp";
 import { Prisma } from "@prisma/client";
 import {
   assertEventScheduleAvailable,
@@ -722,10 +724,24 @@ export type TeacherFormData = {
 };
 
 async function handleImageUpload(file: File): Promise<string> {
-  const bytes = await file.arrayBuffer();
-  const buffer = Buffer.from(bytes);
-  const timestamp = Date.now();
-  const fileName = `${timestamp}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const metadata = await sharp(bytes, { failOn: "error" }).metadata();
+  if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
+    throw new Error("Unsupported image format");
+  }
+
+  const buffer = await sharp(bytes)
+    .rotate()
+    .resize({
+      width: 2048,
+      height: 2048,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 82 })
+    .toBuffer();
+
+  const fileName = `${randomUUID()}.webp`;
   const uploadsDir = join(process.cwd(), "public", "uploads");
   const path = join(uploadsDir, fileName);
   const fs = require("fs");

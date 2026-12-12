@@ -1,7 +1,8 @@
 import FormModel from "@/components/FormModal";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import { Class, Prisma, Subject, Teacher } from "@prisma/client";
 import Image from "next/image";
 import Link from "next/link";
@@ -17,11 +18,13 @@ type TeacherList = Teacher & { subjects: Subject[] } & { classes: Class[] };
 const TeacherListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   const columns = [
     {
@@ -123,11 +126,13 @@ const TeacherListPage = async ({
       </td>
     </tr>
   );
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.TeacherWhereInput = {
     approved: "ACCEPTED", // Only show approved teachers
   };
+  const andFilters: Prisma.TeacherWhereInput[] = [];
+  query.AND = andFilters;
   const filterGroups = [
     {
       title: "Subject assignment",
@@ -147,9 +152,9 @@ const TeacherListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.lessons = {
-        some: { classId: student.classId },
-      };
+      andFilters.push({ lessons: { some: { classId: student.classId } } });
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   } else if (role === "parent") {
     // Parents should only see teachers who teach their children
@@ -160,10 +165,12 @@ const TeacherListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.lessons = {
-          some: { classId: { in: classIds } },
-        };
+        andFilters.push({ lessons: { some: { classId: { in: classIds } } } });
+      } else {
+        andFilters.push({ id: { equals: "__NO_ACCESS__" } });
       }
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   }
 
@@ -171,9 +178,7 @@ const TeacherListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "classId":
-          query.lessons = {
-            some: { classId: value },
-          };
+          andFilters.push({ lessons: { some: { classId: value } } });
           break;
         case "search":
           query.OR = [

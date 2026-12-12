@@ -286,7 +286,7 @@ export default function SettingsPage() {
               <CardDescription>Ensure your account is using a long, random password to stay secure.</CardDescription>
             </CardHeader>
             <CardContent>
-              <form onSubmit={handlePasswordSubmit} className="flex flex-col gap-4 max-w-md">
+              <form onSubmit={handlePasswordSubmit} className="flex max-w-md flex-col gap-4">
                 <div className="flex flex-col gap-2">
                   <Label htmlFor="currentPassword">Current Password</Label>
                   <Input
@@ -338,7 +338,7 @@ export default function SettingsPage() {
               <CardTitle className="text-lg">System & Notification Preferences</CardTitle>
               <CardDescription>Customize your notification alerts and UI display defaults.</CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-6 max-w-lg">
+            <CardContent className="flex max-w-lg flex-col gap-6">
               <div className="flex items-center justify-between border-b pb-4">
                 <div>
                   <h4 className="font-semibold text-gray-800">Email Notifications</h4>

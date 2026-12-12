@@ -87,7 +87,7 @@ const NotificationComponent = () => {
     if (isLoading) {
         return (
             <div className="flex items-center gap-4 md:gap-6">
-                <div className="flex size-7 items-center justify-center rounded-full bg-gray-200 animate-pulse" />
+                <div className="flex size-7 animate-pulse items-center justify-center rounded-full bg-gray-200" />
             </div>
         );
     }

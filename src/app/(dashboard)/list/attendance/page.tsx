@@ -16,8 +16,9 @@ type AttendanceList = Attendance & {
 const AttendanceListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
+  const resolvedSearchParams = await searchParams;
   // Get current user session for security
   const { userRole, userId } = await getSessionData();
   const role = userRole || "admin";
@@ -87,7 +88,7 @@ const AttendanceListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.AttendanceWhereInput = {};
   const filterGroups = [

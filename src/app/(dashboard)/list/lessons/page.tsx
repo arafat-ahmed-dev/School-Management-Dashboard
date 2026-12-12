@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Prisma, Lesson, Subject, Class, Teacher, Day } from "@prisma/client";
@@ -16,11 +17,13 @@ type LessonList = Lesson & { subject: Subject | null } & { class: Class } & {
 const LessonListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -118,9 +121,10 @@ const LessonListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-  const query: Prisma.LessonWhereInput = {};
+  const andFilters: Prisma.LessonWhereInput[] = [];
+  const query: Prisma.LessonWhereInput = { AND: andFilters };
   const filterGroups = [
     {
       title: "Day",
@@ -140,7 +144,9 @@ const LessonListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.classId = student.classId;
+      andFilters.push({ classId: student.classId });
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   } else if (role === "parent") {
     // Parents should only see lessons for their children's classes
@@ -151,8 +157,12 @@ const LessonListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.classId = { in: classIds };
+        andFilters.push({ classId: { in: classIds } });
+      } else {
+        andFilters.push({ id: { equals: "__NO_ACCESS__" } });
       }
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   }
 
@@ -160,29 +170,23 @@ const LessonListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "classId":
-          query.classId = {
-            equals: value, // Use `equals` for ObjectId fields
-          };
+          andFilters.push({ classId: { equals: value } });
           break;
         case "teacherId":
-          query.teacherId = {
-            equals: value, // Use `equals` for ObjectId fields
-          };
+          andFilters.push({ teacherId: { equals: value } });
           break;
         case "day":
           if (Object.values(Day).includes(value as Day)) {
-            query.day = value as Day;
+            andFilters.push({ day: value as Day });
           }
           break;
         case "search":
-          query.OR = [
-            { name: { contains: value, mode: "insensitive" } },
-            {
-              class: {
-                name: { contains: value, mode: "insensitive" },
-              },
-            },
-          ];
+          andFilters.push({
+            OR: [
+              { name: { contains: value, mode: "insensitive" } },
+              { class: { name: { contains: value, mode: "insensitive" } } },
+            ],
+          });
           break;
         default:
           break;

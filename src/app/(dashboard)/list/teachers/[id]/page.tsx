@@ -11,8 +11,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { formatBloodType } from "@/lib/blood-types";
 
-const SingleTeacherPage = async ({ params }: { params: { id: string } }) => {
-  const teacherId = params.id;
+const SingleTeacherPage = async ({ params }: { params: Promise<{ id: string }> }) => {
+    const resolvedParams = await params;
+    const { id: teacherId } = resolvedParams;
 
   // Check authentication and authorization
   const session = await getServerSession(authOptions);

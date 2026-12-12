@@ -153,11 +153,11 @@ export function AverageMarksChart({ data }: AverageMarksChartProps) {
   };
 
   return (
-    <Card className="bg-white dark:bg-gray-800 shadow-lg hover:shadow-xl transition-shadow duration-300">
+    <Card className="bg-white shadow-lg transition-shadow duration-300 hover:shadow-xl dark:bg-gray-800">
       <CardHeader>
-        <div className=" flex justify-between items-center flex-col md:flex-row gap-4">
+        <div className=" flex flex-col items-center justify-between gap-4 md:flex-row">
           <div>
-            <CardTitle className="text-lg sm:text-xl font-semibold">
+            <CardTitle className="text-lg font-semibold sm:text-xl">
               Average Marks Comparison
             </CardTitle>
             <CardDescription>Current vs Previous Month</CardDescription>
@@ -200,8 +200,8 @@ export function AverageMarksChart({ data }: AverageMarksChartProps) {
           </div>
         </div>
       </CardHeader>
-      <div className="w-full h-full">
-        <CardContent className="md:-left-3 -left-5 relative p-0">
+      <div className="size-full">
+        <CardContent className="relative -left-5 p-0 md:-left-3">
           {filterDataByClassAndGroup().length > 0 ? (
             <ChartContainer
               config={{
@@ -219,7 +219,7 @@ export function AverageMarksChart({ data }: AverageMarksChartProps) {
               {renderChart()}
             </ChartContainer>
           ) : (
-            <div className="flex justify-center items-center h-[300px] text-sm sm:text-base">
+            <div className="flex h-[300px] items-center justify-center text-sm sm:text-base">
               No data available
             </div>
           )}

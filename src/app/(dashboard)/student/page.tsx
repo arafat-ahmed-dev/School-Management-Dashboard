@@ -10,8 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 const StudentPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
+  const resolvedSearchParams = await searchParams;
   const session = await getServerSession(authOptions);
   const userId = session?.user?.id || "";
   const role = session?.user?.role || "student";
@@ -32,7 +33,7 @@ const StudentPage = async ({
           </div>
         </div>
         <div className="flex w-full flex-col gap-8 xl:w-1/3">
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
           <Announcements />
         </div>
       </div>
@@ -56,7 +57,7 @@ const StudentPage = async ({
           </div>
         </div>
         <div className="flex w-full flex-col gap-8 xl:w-1/3">
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
           <Announcements />
         </div>
       </div>
@@ -154,7 +155,7 @@ const StudentPage = async ({
           </div>
         </div>
         <div className="flex w-full flex-col gap-8 xl:w-1/3">
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
           <Announcements />
         </div>
       </div>
@@ -177,7 +178,7 @@ const StudentPage = async ({
           </div>
         </div>
         <div className="flex w-full flex-col gap-8 xl:w-1/3">
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
           <Announcements />
         </div>
       </div>
@@ -268,7 +269,7 @@ const StudentPage = async ({
       {/* RIGHT */}
       <div className="flex w-full flex-col gap-8 xl:w-1/3">
         <Suspense fallback={<Skeleton className="h-80 w-full rounded-md" />}>
-          <EventCalenderContainer searchParams={searchParams} />
+          <EventCalenderContainer searchParams={resolvedSearchParams} />
         </Suspense>
         <Suspense fallback={<Skeleton className="h-80 w-full rounded-md" />}>
           <Announcements />

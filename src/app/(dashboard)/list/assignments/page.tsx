@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import prisma from "../../../../../prisma";
 import { Assignment, Class, Prisma, Subject, Teacher } from "@prisma/client";
@@ -20,11 +21,13 @@ type AssignmentList = Assignment & {
 const AssignmentListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -119,9 +122,10 @@ const AssignmentListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-  const query: Prisma.AssignmentWhereInput = {};
+  const andFilters: Prisma.AssignmentWhereInput[] = [];
+  const query: Prisma.AssignmentWhereInput = { AND: andFilters };
   const filterGroups = [
     {
       title: "Due date",
@@ -143,9 +147,9 @@ const AssignmentListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.lesson = {
-        classId: student.classId,
-      };
+      andFilters.push({ lesson: { classId: student.classId } });
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   } else if (role === "parent") {
     // Parents should only see assignments for their children's classes
@@ -156,10 +160,12 @@ const AssignmentListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.lesson = {
-          classId: { in: classIds },
-        };
+        andFilters.push({ lesson: { classId: { in: classIds } } });
+      } else {
+        andFilters.push({ id: { equals: "__NO_ACCESS__" } });
       }
+    } else {
+      andFilters.push({ id: { equals: "__NO_ACCESS__" } });
     }
   }
 
@@ -167,27 +173,21 @@ const AssignmentListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "teacherId":
-          query.lesson = {
-            teacherId: value,
-          };
+          andFilters.push({ lesson: { teacherId: value } });
           break;
         case "classId":
-          query.lesson = {
-            classId: value,
-          };
+          andFilters.push({ lesson: { classId: value } });
           break;
         case "search":
-          query.lesson = {
-            OR: [
-              {
-                subject: { name: { contains: value, mode: "insensitive" } },
-              },
-              {
-                teacher: { name: { contains: value, mode: "insensitive" } },
-              },
-              { class: { name: { contains: value, mode: "insensitive" } } },
-            ],
-          };
+          andFilters.push({
+            lesson: {
+              OR: [
+                { subject: { name: { contains: value, mode: "insensitive" } } },
+                { teacher: { name: { contains: value, mode: "insensitive" } } },
+                { class: { name: { contains: value, mode: "insensitive" } } },
+              ],
+            },
+          });
           break;
         case "dueStatus":
           if (value === "upcoming") {

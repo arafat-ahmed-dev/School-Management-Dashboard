@@ -2,7 +2,8 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import { Class, Grade, Prisma, Student } from "@prisma/client";
 import Image from "next/image";
 import Link from "next/link";
@@ -35,11 +36,13 @@ type StudentList = Pick<
 const StudentListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session data for security
-  const { userRole } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -166,11 +169,23 @@ const StudentListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
   const query: Prisma.StudentWhereInput = {
     approved: "ACCEPTED", // Only show approved students
   };
+  const andFilters: Prisma.StudentWhereInput[] = [];
+  query.AND = andFilters;
+  if (role === "teacher") {
+    andFilters.push({
+      class: {
+        OR: [
+          { supervisorId: userId },
+          { lessons: { some: { teacherId: userId } } },
+        ],
+      },
+    });
+  }
   const filterGroups = [
     {
       title: "Sex",
@@ -186,19 +201,21 @@ const StudentListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "teacherId":
-          query.class = {
-            lessons: {
-              some: {
-                teacherId: value,
+          andFilters.push({
+            class: {
+              lessons: {
+                some: { teacherId: value },
               },
             },
-          };
+          });
           break;
         case "search":
-          query.OR = [
-            { name: { contains: value, mode: "insensitive" } },
-            { email: { contains: value, mode: "insensitive" } },
-          ];
+          andFilters.push({
+            OR: [
+              { name: { contains: value, mode: "insensitive" } },
+              { email: { contains: value, mode: "insensitive" } },
+            ],
+          });
           break;
         case "sex":
           if (value === "MALE" || value === "FEMALE") {

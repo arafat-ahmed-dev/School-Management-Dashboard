@@ -42,26 +42,38 @@ export const POST = async (request: NextRequest) => {
         );
       }
 
+      const normalizedAction = action.toUpperCase();
+      if (!["ACCEPTED", "CANCEL"].includes(normalizedAction)) {
+        return NextResponse.json(
+          { message: "Invalid action specified" },
+          { status: 400 }
+        );
+      }
+
       let updatedRecord;
-      if (action.toUpperCase() === "CANCEL") {
+      if (normalizedAction === "CANCEL") {
         updatedRecord = await (prisma[normalizedRole as keyof typeof prisma] as any).delete({
           where: { id },
         });
       } else {
         updatedRecord = await (prisma[normalizedRole as keyof typeof prisma] as any).update({
           where: { id },
-          data: { approved: action.toUpperCase() },
+          data: { approved: "ACCEPTED" },
         });
       }
 
       return NextResponse.json(
-        { message: "Action completed successfully", updatedRecord },
+        {
+          message: "Action completed successfully",
+          id: updatedRecord.id,
+          approved: normalizedAction === "ACCEPTED" ? "ACCEPTED" : undefined,
+        },
         { status: 200 }
       );
     } catch (error) {
       console.error("Error in approval action:", error);
       return NextResponse.json(
-        { message: "Internal Server Error", error: (error as Error).message },
+        { message: "Internal Server Error" },
         { status: 500 }
       );
     }

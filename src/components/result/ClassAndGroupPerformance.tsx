@@ -29,7 +29,7 @@ export function ClassAndGroupPerformance({
   groupPerformanceData,
 }: ClassAndGroupPerformanceProps) {
   return (
-    <Card className="bg-white dark:bg-gray-800 shadow-lg hover:shadow-xl transition-shadow duration-300 mb-6">
+    <Card className="mb-6 bg-white shadow-lg transition-shadow duration-300 hover:shadow-xl dark:bg-gray-800">
       <CardHeader>
         <CardTitle className="text-xl font-semibold">
           Class and Group Performance
@@ -44,7 +44,7 @@ export function ClassAndGroupPerformance({
           </TabsList>
           <TabsContent value="classTrend">
             {/* RadialBarChart */}
-            <div className="w-full h-full p-0">
+            <div className="size-full p-0">
               <ChartContainer
                 config={{
                   class7: { label: "Class 7", color: "hsl(var(--chart-1))" },
@@ -54,7 +54,7 @@ export function ClassAndGroupPerformance({
                   class11: { label: "Class 11", color: "hsl(var(--chart-5))" },
                   class12: { label: "Class 12", color: "hsl(var(--chart-6))" },
                 }}
-                className="w-full h-[350px] md:-left-3 -left-5 relative"
+                className="relative -left-5 h-[350px] w-full md:-left-3"
               >
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart
@@ -86,7 +86,7 @@ export function ClassAndGroupPerformance({
                 class11: { label: "Class 11", color: "hsl(var(--chart-3))" },
                 class12: { label: "Class 12", color: "hsl(var(--chart-4))" },
               }}
-              className="h-[300px] w-full md:-left-4 -left-5 relative"
+              className="relative -left-5 h-[300px] w-full md:-left-4"
             >
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart

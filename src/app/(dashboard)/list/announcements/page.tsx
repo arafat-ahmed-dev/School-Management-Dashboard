@@ -3,7 +3,8 @@ import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
 import NotificationReader from "@/components/NotificationReader";
-import { getSessionData } from "@/lib/session-utils";
+import { requireServerRole } from "@/lib/access-control";
+import { notFound } from "next/navigation";
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Announcement, Prisma } from "@prisma/client";
@@ -15,11 +16,13 @@ type AnnouncementList = Announcement & { class: { name: string } };
 const AnnouncementListPage = async ({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | undefined };
+  searchParams: Promise<{ [key: string]: string | undefined }>;
 }) => {
-  // Get current user session for security
-  const { userRole, userId } = await getSessionData();
-  const role = userRole || "admin";
+  const resolvedSearchParams = await searchParams;
+  const auth = await requireServerRole(["admin", "teacher", "student", "parent"]);
+  if (!auth.authorized) notFound();
+  const role = auth.role;
+  const userId = auth.userId;
 
   // Define columns based on user role
   const columns = [
@@ -75,9 +78,10 @@ const AnnouncementListPage = async ({
     </tr>
   );
 
-  const { page, ...queryParams } = searchParams;
+  const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
-  const query: Prisma.AnnouncementWhereInput = {};
+  const andFilters: Prisma.AnnouncementWhereInput[] = [];
+  const query: Prisma.AnnouncementWhereInput = { AND: andFilters };
   const filterGroups = [
     {
       title: "Date",
@@ -100,13 +104,14 @@ const AnnouncementListPage = async ({
       select: { classId: true },
     });
     if (student?.classId) {
-      query.OR = [
-        { classId: student.classId },  // Announcements for their specific class
-        { classId: null },             // All-classes announcements (visible to everyone)
-      ];
+      andFilters.push({
+        OR: [
+          { classId: student.classId },
+          { classId: null },
+        ],
+      });
     } else {
-      // If student has no class, only show all-classes announcements
-      query.classId = null;
+      andFilters.push({ classId: null });
     }
   } else if (role === "parent") {
     // Parents can see: their children's classes announcements + all-classes announcements
@@ -117,17 +122,17 @@ const AnnouncementListPage = async ({
     if (parent?.students.length) {
       const classIds = parent.students.map(s => s.classId).filter(Boolean) as string[];
       if (classIds.length > 0) {
-        query.OR = [
-          { classId: { in: classIds } }, // Announcements for their children's classes
-          { classId: null },             // All-classes announcements (visible to everyone)
-        ];
+        andFilters.push({
+          OR: [
+            { classId: { in: classIds } },
+            { classId: null },
+          ],
+        });
       } else {
-        // If parent has no children with classes, only show all-classes announcements
-        query.classId = null;
+        andFilters.push({ classId: null });
       }
     } else {
-      // If parent has no children, only show all-classes announcements
-      query.classId = null;
+      andFilters.push({ classId: null });
     }
   }
   // Teachers and admins can see ALL announcements (no filtering applied)
@@ -136,10 +141,10 @@ const AnnouncementListPage = async ({
     if (value !== undefined) {
       switch (key) {
         case "search":
-          query.title = { contains: value, mode: "insensitive" };
+          andFilters.push({ title: { contains: value, mode: "insensitive" } });
           break;
         case "classId":
-          query.classId = value;
+          andFilters.push({ classId: value });
           break;
         case "timeStatus":
           if (value === "upcoming") {

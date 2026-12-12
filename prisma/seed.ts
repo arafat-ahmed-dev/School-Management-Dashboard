@@ -42,6 +42,13 @@ const weekdays: Day[] = [
 
 async function main() {
   console.log("🚀 Combined seeding started...");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Database seeding is disabled in production.");
+  }
+  if (!process.env.SEED_PASSWORD) {
+    throw new Error("SEED_PASSWORD must be set before seeding.");
+  }
+  const seedPassword = await hashPassword(process.env.SEED_PASSWORD);
 
   // ---------------------------------------
   // 1. Cleanup old data (in correct order)
@@ -69,7 +76,7 @@ async function main() {
     data: Array.from({ length: 3 }).map((_, i) => ({
       name: faker.person.fullName(),
       username: `admin${i + 1}`,
-      password: faker.internet.password(),
+      password: seedPassword,
       email: `admin${i + 1}@school.com`,
       phone: faker.phone.number(),
       approved: Approve.ACCEPTED,
@@ -80,7 +87,7 @@ async function main() {
     data: {
       name: "Demo Administrator",
       username: "admin_scl",
-      password: await hashPassword("Admin@scl"),
+      password: seedPassword,
       email: "admin_scl@school.com",
       phone: "1000000001",
       approved: Approve.ACCEPTED,
@@ -95,7 +102,7 @@ async function main() {
       prisma.parent.create({
         data: {
           username: `parent${i + 1}`,
-          password: faker.internet.password(),
+          password: seedPassword,
           name: faker.person.fullName(),
           email: `parent${i + 1}@mail.com`,
           phone: faker.phone.number(),
@@ -114,7 +121,7 @@ async function main() {
   const demoParent = await prisma.parent.create({
     data: {
       username: "parent_scl",
-      password: await hashPassword("Parent@scl"),
+      password: seedPassword,
       name: "Demo Parent",
       email: "parent_scl@mail.com",
       phone: "1000000002",
@@ -132,7 +139,7 @@ async function main() {
       prisma.teacher.create({
         data: {
           username: `teacher${i + 1}`,
-          password: faker.internet.password(),
+          password: seedPassword,
           name: faker.person.fullName(),
           email: `teacher${i + 1}@school.com`,
           phone: faker.phone.number(),
@@ -148,7 +155,7 @@ async function main() {
   await prisma.teacher.create({
     data: {
       username: "teacher_scl",
-      password: await hashPassword("Teacher@scl"),
+      password: seedPassword,
       name: "Demo Teacher",
       email: "teacher_scl@school.com",
       phone: "1000000003",
@@ -425,7 +432,7 @@ async function main() {
   await prisma.student.create({
     data: {
       username: "student_scl",
-      password: await hashPassword("Student@scl"),
+      password: seedPassword,
       name: "Demo Student",
       email: "student_scl@mail.com",
       phone: "1000000004",
@@ -452,7 +459,7 @@ async function main() {
       return prisma.student.create({
         data: {
           username: `student${i + 1}`,
-          password: faker.internet.password(),
+          password: seedPassword,
           name: faker.person.fullName(),
           email: `student${i + 1}@mail.com`,
           phone: faker.phone.number(),
