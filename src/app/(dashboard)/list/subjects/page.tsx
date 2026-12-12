@@ -2,8 +2,12 @@ import FormModel from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import TableSearch from "@/components/TableSearch";
+<<<<<<< HEAD
 import { requireServerRole } from "@/lib/access-control";
 import { notFound } from "next/navigation";
+=======
+import { getSessionData } from "@/lib/session-utils";
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
 import prisma from "../../../../../prisma";
 import { ITEM_PER_PAGE } from "@/lib/setting";
 import { Prisma, Subject, Teacher } from "@prisma/client";
@@ -103,8 +107,12 @@ const SubjectListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
+<<<<<<< HEAD
   const andFilters: Prisma.SubjectWhereInput[] = [];
   const query: Prisma.SubjectWhereInput = { AND: andFilters };
+=======
+  const query: Prisma.SubjectWhereInput = {};
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Teacher assignment",
@@ -160,6 +168,16 @@ const SubjectListPage = async ({
             andFilters.push({
               teachers: value === "assigned" ? { some: {} } : { none: {} },
             });
+          }
+          break;
+        case "teacherAssignment":
+          if (value === "assigned" || value === "unassigned") {
+            query.AND = [
+              {
+                teachers:
+                  value === "assigned" ? { some: {} } : { none: {} },
+              },
+            ];
           }
           break;
         default:

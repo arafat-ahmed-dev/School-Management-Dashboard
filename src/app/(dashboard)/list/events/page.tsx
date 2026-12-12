@@ -111,8 +111,12 @@ const EventListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
+<<<<<<< HEAD
   const andFilters: Prisma.EventWhereInput[] = [];
   const query: Prisma.EventWhereInput = { AND: andFilters };
+=======
+  const query: Prisma.EventWhereInput = {};
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Date",
@@ -173,6 +177,13 @@ const EventListPage = async ({
           break;
         case "classId":
           andFilters.push({ classId: value });
+          break;
+        case "timeStatus":
+          if (value === "upcoming") {
+            query.startTime = { gte: new Date() };
+          } else if (value === "past") {
+            query.startTime = { lt: new Date() };
+          }
           break;
         case "timeStatus":
           if (value === "upcoming") {

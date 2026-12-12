@@ -124,8 +124,12 @@ const AssignmentListPage = async ({
 
   const { page, ...queryParams } = resolvedSearchParams;
   const p = page ? parseInt(page) : 1;
+<<<<<<< HEAD
   const andFilters: Prisma.AssignmentWhereInput[] = [];
   const query: Prisma.AssignmentWhereInput = { AND: andFilters };
+=======
+  const query: Prisma.AssignmentWhereInput = {};
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
   const filterGroups = [
     {
       title: "Due date",
@@ -188,6 +192,13 @@ const AssignmentListPage = async ({
               ],
             },
           });
+          break;
+        case "dueStatus":
+          if (value === "upcoming") {
+            query.dueDate = { gte: startOfToday };
+          } else if (value === "overdue") {
+            query.dueDate = { lt: startOfToday };
+          }
           break;
         case "dueStatus":
           if (value === "upcoming") {

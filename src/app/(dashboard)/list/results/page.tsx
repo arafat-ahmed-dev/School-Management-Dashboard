@@ -9,8 +9,11 @@ import Link from "next/link";
 import prisma from "../../../../../prisma";
 import { FilterPopover } from "@/components/filter";
 import SortButton from "@/components/SortButton";
+<<<<<<< HEAD
 import { requireServerRole } from "@/lib/access-control";
 import { notFound } from "next/navigation";
+=======
+>>>>>>> 95b0d953a37b45b1a96d6ad1670510fbcfb72fed
 
 // import DataService from "@/services/data-service";
 // import ClientResultPage from "./ClientResultPage";
